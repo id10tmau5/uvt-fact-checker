@@ -1,0 +1,485 @@
+# ==============================================================================
+#  Script Name      : cli.py
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Command-line interface: argument parsing, the interactive
+#                     menu, provider selection, the key and settings managers,
+#                     and maintenance commands. main() only dispatches and owns
+#                     the exit code.
+#  Requirements     : Python 3.9+
+#  Associated Files : pipeline.py, webui.py, deps.py, integrate.py, README.md
+# ==============================================================================
+"""UVT command-line interface."""
+
+import argparse
+import getpass
+import os
+import shutil
+import sys
+
+from . import APP_NAME, __version__, console, env, providers, settings as settings_mod
+from .keystore import SERVICE_KEYS, Keystore, KeystoreError, PassphraseRequired
+from .pipeline import (EXIT_DEPENDENCY, EXIT_ERROR, EXIT_INTERRUPTED, EXIT_MEANINGS, EXIT_OK, JobOptions, run_job)
+
+MAX_LOG_BYTES = 1024 * 1024
+
+
+def build_parser():
+    """Create the argument parser (every v1 flag still works)."""
+    codes = "\n".join("  %-3d %s" % (code, text) for code, text in sorted(EXIT_MEANINGS.items()))
+    parser = argparse.ArgumentParser(
+        prog="uvt",
+        description="%s v%s\nTranscribes a video locally, then researches and fact-checks its claims." % (APP_NAME, __version__),
+        epilog="Run without arguments for the interactive menu.\n\nExit codes:\n%s\n\nFull guide: README.md" % codes,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("source", nargs="?", help="Video URL, shared text containing a URL, or a local file path.")
+    parser.add_argument("-v", "--version", action="version", version="%s %s" % (APP_NAME, __version__))
+
+    run = parser.add_argument_group("processing")
+    run.add_argument("-P", "--provider", metavar="NAME", help="AI provider (name, id or menu number); 'ask' shows the menu.")
+    run.add_argument("--no-ai", action="store_true", help="Transcribe only; skip the fact-check.")
+    run.add_argument("-l", "--low-power", action="store_true", help="Use the 'tiny' Whisper model (faster, less accurate).")
+    run.add_argument("--whisper-model", choices=settings_mod.WHISPER_MODELS, help="Whisper model size (default: saved setting).")
+    run.add_argument("--language", metavar="CODE", help="Spoken language, e.g. en (default: auto-detect).")
+    run.add_argument("--research", choices=settings_mod.RESEARCH_MODES, help="Where live evidence comes from.")
+    run.add_argument("--quality", choices=settings_mod.QUALITY_LEVELS, help="Which model tier to prefer.")
+    run.add_argument("--max-claims", type=int, metavar="N", help="How many claims to research (1-25).")
+    run.add_argument("-o", "--open", action="store_true", help="Open the report when it is finished.")
+
+    ui = parser.add_argument_group("web interface")
+    ui.add_argument("--gui", action="store_true", help="Start the local web interface.")
+    ui.add_argument("--host", default="127.0.0.1", help="Address for --gui (use 0.0.0.0 to allow your network).")
+    ui.add_argument("--port", type=int, default=8787, help="Port for --gui (default 8787).")
+    ui.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically.")
+
+    cfg = parser.add_argument_group("configuration")
+    cfg.add_argument("--keys", action="store_true", help="Add, replace or remove saved API keys.")
+    cfg.add_argument("--set", action="append", metavar="KEY=VALUE", default=[], help="Change a setting (repeatable).")
+    cfg.add_argument("--show-settings", action="store_true", help="Print current settings.")
+    cfg.add_argument("--install", action="store_true", help="Create the 'uvt' command, widget shortcuts and share hook.")
+    cfg.add_argument("--force", action="store_true", help="With --install: replace files UVT did not create (backups kept).")
+
+    fix = parser.add_argument_group("maintenance")
+    fix.add_argument("--doctor", action="store_true", help="Check every dependency and report problems.")
+    fix.add_argument("--update", action="store_true", help="Upgrade yt-dlp (fixes most 'site stopped working' errors).")
+    fix.add_argument("--repair", action="store_true", help="Reinstall dependencies. Keys and settings are kept.")
+    fix.add_argument("-c", "--clear-cache", action="store_true", help="Delete cached Whisper models (asks first).")
+    fix.add_argument("-p", "--purge", action="store_true", help="Delete all saved reports (asks first).")
+    fix.add_argument("-r", "--reset", action="store_true", help="Erase keys, settings and shortcuts (asks first).")
+    fix.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmation prompts.")
+    fix.add_argument("--debug", action="store_true", help="Show tracebacks and extra detail.")
+    return parser
+
+
+# -- setup helpers ---------------------------------------------------------------
+def start_logging(debug):
+    """Point the debug log at the config folder and keep it from growing forever."""
+    try:
+        env.ensure_private_dir(env.config_dir())
+        path = env.log_file()
+        if os.path.exists(path) and os.path.getsize(path) > MAX_LOG_BYTES:
+            os.replace(path, path + ".1")
+        console.set_debug(debug, path)
+    except OSError:
+        console.set_debug(debug, None)
+
+
+def check_python():
+    """Return True when the interpreter is new enough."""
+    if sys.version_info < env.MIN_PYTHON:
+        console.error("Python %d.%d or newer is required (this is %s)." % (env.MIN_PYTHON + (sys.version.split()[0],)))
+        return False
+    return True
+
+
+def open_keystore(interactive):
+    """Open the key store. Return (keystore or None, problem text)."""
+    try:
+        return Keystore(), ""
+    except PassphraseRequired as exc:
+        if interactive:
+            for _ in range(3):
+                try:
+                    return Keystore(passphrase=getpass.getpass("Key store passphrase: ")), ""
+                except PassphraseRequired:
+                    continue
+                except KeystoreError as inner:
+                    console.error(str(inner))
+        return None, str(exc)
+    except KeystoreError as exc:
+        return None, str(exc)
+    except ImportError as exc:
+        return None, "The 'cryptography' package is missing (%s). Run 'uvt --doctor'." % exc
+
+
+def apply_overrides(settings, args):
+    """Apply command-line overrides to the loaded settings (not saved)."""
+    if args.low_power:
+        settings["whisper_model"] = "tiny"
+    if args.whisper_model:
+        settings["whisper_model"] = args.whisper_model
+    if args.language:
+        settings["language"] = args.language.strip()
+    if args.research:
+        settings["research_mode"] = args.research
+    if args.quality:
+        settings["quality"] = args.quality
+    if args.max_claims:
+        settings_mod.set_value(settings, "max_claims", args.max_claims)
+    return settings
+
+
+# -- provider and keys -----------------------------------------------------------
+def print_provider_menu(keystore):
+    """Show the numbered provider list with key status."""
+    console.plain("\n--- AI Provider ---")
+    for number, provider_id, label in providers.menu():
+        note = ""
+        if provider_id != "none":
+            cls = providers.BY_ID[provider_id]
+            if keystore is not None and keystore.has(provider_id):
+                note = "[KEY SAVED]"
+            elif not cls.needs_key:
+                note = "[no key needed]"
+            if cls.native_search:
+                note = (note + " [web search]").strip()
+        console.plain(" %s. %-34s %s" % (number, label, note))
+
+
+def ask_provider(keystore, settings):
+    """Ask until a valid provider is chosen; optionally save it as the default."""
+    while True:
+        print_provider_menu(keystore)
+        choice = providers.resolve(console.ask("\n Select a provider (number): ", "0"))
+        if choice is not None:
+            break
+        console.error("That is not one of the options. Enter a number from the list.")
+    if console.confirm(" Use this choice every time (skip this question)?", default=False):
+        settings["default_provider"] = choice
+        try:
+            settings_mod.save(settings_mod.set_value(settings_mod.load(), "default_provider", choice))
+            console.ok("Saved. Change it later with: uvt --set default_provider=<name>   (or -P ask)")
+        except (OSError, ValueError) as exc:
+            console.warn("The default could not be saved (%s)." % exc)
+    return choice
+
+
+def choose_provider(args, settings, keystore):
+    """Decide which provider this run uses. Return a provider id or 'none'."""
+    if args.no_ai:
+        return "none"
+    interactive = sys.stdin.isatty()
+    if args.provider:
+        if args.provider.strip().lower() == "ask":
+            return ask_provider(keystore, settings) if interactive else "none"
+        chosen = providers.resolve(args.provider)
+        if chosen is None:
+            raise ValueError("Unknown provider '%s'. Options: %s" % (
+                args.provider, ", ".join(pid for _, pid, _ in providers.menu())))
+        return chosen
+    saved = providers.resolve(settings.get("default_provider"))
+    if saved:
+        if saved != "none":
+            console.info("Provider: %s (saved default; use -P ask to choose another)" % providers.BY_ID[saved].label)
+        return saved
+    if interactive:
+        return ask_provider(keystore, settings)
+    console.warn("No provider was chosen and there is no terminal to ask in; transcribing only.")
+    return "none"
+
+
+def ensure_provider_key(provider_id, keystore):
+    """Prompt for a missing provider key when a terminal is available."""
+    if provider_id == "none" or keystore is None:
+        return
+    cls = providers.BY_ID[provider_id]
+    if not cls.needs_key or keystore.has(provider_id) or not sys.stdin.isatty():
+        return
+    value = getpass.getpass("Enter the API key for %s (input is hidden): " % cls.label).strip()
+    if value:
+        try:
+            keystore.set(provider_id, value)
+            console.ok("Key saved (encrypted) for %s." % cls.label)
+        except KeystoreError as exc:
+            console.error(str(exc))
+
+
+def manage_keys(keystore):
+    """Interactive key manager: add, replace or remove one key at a time."""
+    if keystore is None:
+        return EXIT_ERROR
+    entries = [(cls.id, cls.label) for cls in providers.PROVIDER_CLASSES] + list(SERVICE_KEYS.items())
+    while True:
+        console.plain("\n--- Saved API Keys (%s) ---" % ("passphrase-protected" if keystore.mode == "passphrase" else "key-file encryption"))
+        for index, (name, label) in enumerate(entries, start=1):
+            console.plain(" %2d. %-30s %s" % (index, label, "[KEY SAVED]" if name in keystore.names() else ""))
+        console.plain("  P. %s passphrase protection" % ("Turn off" if keystore.mode == "passphrase" else "Turn on"))
+        console.plain("  0. Back")
+        choice = console.ask("\n Select: ", "0").lower()
+        if choice in ("0", ""):
+            return EXIT_OK
+        try:
+            if choice == "p":
+                if keystore.mode == "passphrase":
+                    keystore.disable_passphrase()
+                    console.ok("Passphrase protection is off.")
+                else:
+                    console.info("With a passphrase, keys are only as safe as the passphrase, and every run asks for it "
+                                 "(or reads UVT_PASSPHRASE). There is no recovery if you forget it.")
+                    first = getpass.getpass("New passphrase (8+ characters): ")
+                    if first != getpass.getpass("Repeat passphrase: "):
+                        console.error("The passphrases did not match.")
+                        continue
+                    keystore.enable_passphrase(first)
+                    console.ok("Passphrase protection is on.")
+                continue
+            name, label = entries[int(choice) - 1]
+            if int(choice) < 1:
+                raise IndexError
+        except (ValueError, IndexError):
+            console.error("That is not one of the options.")
+            continue
+        except KeystoreError as exc:
+            console.error(str(exc))
+            continue
+        value = getpass.getpass("New key for %s (hidden; Enter = keep, '-' = remove): " % label).strip()
+        try:
+            if value == "-":
+                console.ok("Key removed." if keystore.delete(name) else "There was no saved key.")
+            elif value:
+                keystore.set(name, value)
+                console.ok("Key saved for %s." % label)
+        except KeystoreError as exc:
+            console.error(str(exc))
+
+
+def show_settings(settings):
+    """Print every setting and its current value."""
+    console.plain("\n--- Settings (%s) ---" % settings_mod.settings_path())
+    for key in sorted(settings_mod.DEFAULTS):
+        console.plain(" %-20s %s" % (key, settings.get(key)))
+    return EXIT_OK
+
+
+def apply_set_arguments(pairs):
+    """Handle --set KEY=VALUE arguments and save. Return an exit code."""
+    data = settings_mod.load()
+    try:
+        for pair in pairs:
+            if "=" not in pair:
+                raise ValueError("Use --set KEY=VALUE (got '%s')." % pair)
+            key, value = pair.split("=", 1)
+            key = key.strip()
+            if key == "default_provider" and value.strip():
+                resolved = providers.resolve(value)
+                if resolved is None:
+                    raise ValueError("Unknown provider '%s'." % value)
+                value = resolved
+            settings_mod.set_value(data, key, value)
+            console.ok("%s = %s" % (key, data.get(key.split(".")[0])))
+        settings_mod.save(data)
+    except (ValueError, TypeError, OSError) as exc:
+        console.error(str(exc))
+        return EXIT_ERROR
+    return EXIT_OK
+
+
+def edit_settings():
+    """Interactive settings editor."""
+    while True:
+        data = settings_mod.load()
+        show_settings(data)
+        line = console.ask("\n Type KEY=VALUE to change a setting, or Enter to go back: ", "")
+        if not line:
+            return EXIT_OK
+        apply_set_arguments([line])
+
+
+# -- maintenance -----------------------------------------------------------------
+def purge_reports(assume_yes):
+    """Delete every saved report after confirmation."""
+    folder = env.output_dir()
+    files = [name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name))] if os.path.isdir(folder) else []
+    if not files:
+        console.info("There are no saved reports to delete.")
+        return EXIT_OK
+    console.warn("%d saved report(s) in %s will be permanently deleted." % (len(files), folder))
+    if not console.confirm("Delete them all?", assume_yes=assume_yes):
+        console.info("Nothing was deleted.")
+        return EXIT_OK
+    for name in files:
+        os.remove(os.path.join(folder, name))
+    console.ok("All saved reports were deleted.")
+    return EXIT_OK
+
+
+def reset_environment(assume_yes):
+    """Erase keys, settings, shortcuts and temporary files after confirmation."""
+    console.plain("\n" + "=" * 50 + "\n  FACTORY RESET\n" + "=" * 50)
+    console.plain(" This erases: saved API keys and the encryption key, settings,\n the Android widget shortcuts and temporary files.")
+    if not console.confirm("\n Are you sure you want to reset?", assume_yes=assume_yes):
+        console.info("Reset canceled.")
+        return EXIT_OK
+    also_reports = console.confirm(" Also delete all saved reports?", assume_yes=False) if not assume_yes else False
+    shutil.rmtree(env.config_dir(), ignore_errors=True)
+    shutil.rmtree(env.temp_root(), ignore_errors=True)
+    for name in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh"):
+        path = os.path.join(env.shortcuts_dir(), name)
+        if os.path.exists(path):
+            os.remove(path)
+    if also_reports:
+        purge_reports(True)
+    console.ok("UVT was reset. Run 'uvt --install' to recreate the shortcuts.")
+    return EXIT_OK
+
+
+# -- running a job ---------------------------------------------------------------
+def process_source(source, args, settings, ask_options=False):
+    """Run one job from the CLI and return its exit code."""
+    from . import deps
+
+    if not deps.ensure_ready(assume_yes=args.yes):
+        return EXIT_DEPENDENCY
+    keystore, problem = open_keystore(sys.stdin.isatty())
+    if problem:
+        console.error(problem)
+    try:
+        provider_id = choose_provider(args, settings, keystore)
+    except ValueError as exc:
+        console.error(str(exc))
+        return EXIT_ERROR
+    ensure_provider_key(provider_id, keystore)
+    auto_open = args.open or bool(settings.get("auto_open"))
+    if ask_options:
+        if console.confirm("\n Use low-power mode (tiny speech model: faster, less accurate)?", default=False):
+            settings["whisper_model"] = "tiny"
+        auto_open = console.confirm(" Open the report when it is finished?", default=auto_open)
+    options = JobOptions(
+        source=source,
+        provider_id=provider_id,
+        whisper_model=settings["whisper_model"],
+        language=settings.get("language") or "",
+        auto_open=auto_open,
+        analysis_blocker=problem if (provider_id != "none" and keystore is None) else "",
+    )
+    return run_job(options, settings, keystore).exit_code
+
+
+def start_gui(args, settings):
+    """Start the web interface and block until it is stopped."""
+    from . import webui
+
+    keystore, problem = open_keystore(sys.stdin.isatty())
+    if problem:
+        console.error(problem)
+    return webui.serve(args.host, args.port, keystore, open_browser=not args.no_browser)
+
+
+def interactive_menu(args, settings):
+    """Show the main menu until the user picks an action that ends the program."""
+    while True:
+        console.plain("\n" + "=" * 42)
+        console.plain("  %s  -  v%s" % (APP_NAME, __version__))
+        console.plain("=" * 42)
+        console.plain(" 1. Check a video (URL or local file)")
+        console.plain(" 2. Open the web interface")
+        console.plain(" 3. API keys")
+        console.plain(" 4. Settings")
+        console.plain(" 5. Health check (doctor)")
+        console.plain(" 6. Delete saved reports")
+        console.plain(" 7. Clear Whisper cache")
+        console.plain(" 8. Factory reset")
+        console.plain(" 0. Exit")
+        choice = console.ask("\n Select an option: ", "0")
+        if choice == "1":
+            source = ""
+            while not source:
+                source = console.ask("\n Video URL or file path:\n   > ", "")
+                if not source and not sys.stdin.isatty():
+                    return EXIT_ERROR
+            return process_source(source, args, settings, ask_options=True)
+        if choice == "2":
+            return start_gui(args, settings)
+        if choice == "3":
+            keystore, problem = open_keystore(True)
+            if problem:
+                console.error(problem)
+            manage_keys(keystore)
+        elif choice == "4":
+            edit_settings()
+            settings.update(apply_overrides(settings_mod.load(), args))
+        elif choice == "5":
+            from . import deps
+
+            deps.doctor()
+        elif choice == "6":
+            purge_reports(args.yes)
+        elif choice == "7":
+            from . import deps
+
+            deps.clear_cache(args.yes)
+        elif choice == "8":
+            return reset_environment(args.yes)
+        elif choice == "0":
+            return EXIT_OK
+        else:
+            console.error("That is not one of the options.")
+
+
+def dispatch(args):
+    """Run the action the arguments ask for and return an exit code."""
+    if args.set:
+        code = apply_set_arguments(args.set)
+        if code != EXIT_OK or not (args.source or args.gui):
+            return code
+    settings = apply_overrides(settings_mod.load(), args)
+    if args.show_settings:
+        return show_settings(settings)
+    if args.doctor or args.repair or args.update or args.clear_cache:
+        from . import deps
+
+        if args.doctor:
+            return deps.doctor()
+        if args.repair:
+            return deps.repair(args.yes)
+        if args.update:
+            return deps.update(args.yes)
+        return deps.clear_cache(args.yes)
+    if args.install:
+        from . import integrate
+
+        return integrate.install(force=args.force)
+    if args.reset:
+        return reset_environment(args.yes)
+    if args.purge:
+        return purge_reports(args.yes)
+    if args.keys:
+        keystore, problem = open_keystore(True)
+        if problem:
+            console.error(problem)
+        return manage_keys(keystore)
+    if args.gui:
+        return start_gui(args, settings)
+    if args.source:
+        return process_source(args.source, args, settings)
+    return interactive_menu(args, settings)
+
+
+def main(argv=None):
+    """Program entry point: parse, dispatch, and translate failures to exit codes."""
+    args = build_parser().parse_args(argv)
+    start_logging(args.debug)
+    if not check_python():
+        return EXIT_ERROR
+    try:
+        return dispatch(args)
+    except KeyboardInterrupt:
+        console.plain("")
+        console.status("ABORT", "Cancelled.")
+        return EXIT_INTERRUPTED
+    except Exception as exc:
+        console.debug_exception("main")
+        console.error("Unexpected error: %s: %s" % (exc.__class__.__name__, exc))
+        console.info("Details were written to %s (or re-run with --debug)." % env.log_file())
+        return EXIT_ERROR

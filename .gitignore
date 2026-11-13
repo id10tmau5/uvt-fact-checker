@@ -1,0 +1,23 @@
+# Build output and caches
+dist/
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Secrets and live configuration: never commit these
+config.json
+secrets.json
+settings.json
+.uvt_key
+*.bak
+.env
+
+# Generated reports, media and logs
+UVT_transcripts/
+UVT_*.md
+!samples/*.md
+*.mp3
+*.wav
+*.mp4
+*.log

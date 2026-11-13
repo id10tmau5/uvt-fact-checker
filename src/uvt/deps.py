@@ -1,0 +1,229 @@
+# ==============================================================================
+#  Script Name      : deps.py
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Dependency health: a cheap check that runs before a job
+#                     (no heavy imports), a deep check for --doctor (real
+#                     imports), and repair/update commands that show what they
+#                     will do before doing it. Termux keeps its native NumPy
+#                     and PyTorch packages and the Numba shim; a remaining
+#                     'pip check' complaint about Numba there is expected.
+#  Requirements     : Python 3.9+
+#  Associated Files : env.py, termux_patches.py, install.sh, install.ps1
+# ==============================================================================
+"""Dependency checks, bootstrap, repair and update."""
+
+import importlib
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+
+from . import console, env
+
+PY_MODULES = (
+    ("yt_dlp", "yt-dlp"),
+    ("whisper", "openai-whisper"),
+    ("torch", "torch"),
+    ("numpy", "numpy"),
+    ("tiktoken", "tiktoken"),
+    ("tqdm", "tqdm"),
+    ("more_itertools", "more-itertools"),
+    ("cryptography", "cryptography"),
+)
+COMMANDS = ("ffmpeg", "ffprobe")
+TERMUX_PKGS_BASE = ["python-cryptography", "ffmpeg", "termux-api", "which"]
+TERMUX_PKGS_ML = ["python-numpy", "python-torch", "rust", "binutils", "cmake", "ninja"]
+TERMUX_PIP = ["yt-dlp", "more-itertools", "tiktoken", "tqdm", "regex"]
+
+
+def check(deep=False):
+    """Return a list of {'name', 'kind', 'ok', 'detail'} for every dependency.
+
+    The quick form only asks whether a module can be found. The deep form
+    really imports it, which catches a package that is on disk but broken
+    (for example after a Termux Python upgrade) at the cost of a few seconds.
+    """
+    results = []
+    for command in COMMANDS:
+        path = shutil.which(command)
+        results.append({"name": command, "kind": "command", "ok": bool(path), "detail": path or "not found on PATH"})
+    for module, dist in PY_MODULES:
+        try:
+            found = importlib.util.find_spec(module) is not None
+        except (ImportError, ValueError):
+            found = False
+        entry = {"name": dist, "kind": "python", "ok": found, "detail": "installed" if found else "missing"}
+        if found and deep:
+            try:
+                loaded = importlib.import_module(module)
+                entry["detail"] = "imports OK (%s)" % getattr(loaded, "__version__", "version unknown")
+            except Exception as exc:
+                entry["ok"] = False
+                entry["detail"] = "installed but broken: %s: %s" % (exc.__class__.__name__, exc)
+        results.append(entry)
+    return results
+
+
+def missing(results):
+    """Return the names of dependencies that are not healthy."""
+    return [item["name"] for item in results if not item["ok"]]
+
+
+def _pip(*args):
+    """Return a pip command line for the running interpreter."""
+    return [sys.executable, "-m", "pip"] + list(args)
+
+
+def repair_plan(force=False):
+    """Return (commands, notes) describing how to install what is missing."""
+    commands = []
+    notes = []
+    if env.IS_TERMUX:
+        commands.append(["pkg", "update", "-y"])
+        commands.append(["pkg", "install", "-y"] + TERMUX_PKGS_BASE)
+        commands.append(["pkg", "install", "-y", "tur-repo"])
+        commands.append(["pkg", "install", "-y"] + TERMUX_PKGS_ML)
+        commands.append(_pip("install", "setuptools-rust"))
+        commands.append(_pip("install") + (["--force-reinstall"] if force else []) + TERMUX_PIP)
+        commands.append(_pip("install", "--no-deps") + (["--force-reinstall"] if force else []) + ["openai-whisper"])
+        notes.append("Termux keeps its own NumPy/PyTorch packages; Numba is replaced by a built-in shim on purpose.")
+    elif env.in_virtualenv() or env.IS_WINDOWS:
+        packages = ["yt-dlp", "openai-whisper", "cryptography"]
+        commands.append(_pip("install", "--upgrade") + (["--force-reinstall", "--no-cache-dir"] if force else []) + packages)
+        if not shutil.which("ffmpeg"):
+            if env.IS_WINDOWS:
+                notes.append("ffmpeg is missing. Install it with:  winget install --id Gyan.FFmpeg -e")
+            else:
+                notes.append("ffmpeg is missing. Install it with your package manager, e.g.:  sudo apt-get install -y ffmpeg")
+    else:
+        notes.append(
+            "This Python is managed by the operating system, so UVT will not install packages into it. "
+            "Run the project's install.sh once: it creates a private virtual environment for UVT."
+        )
+        if not shutil.which("ffmpeg"):
+            notes.append("ffmpeg is missing. Install it with your package manager, e.g.:  sudo apt-get install -y ffmpeg")
+    return commands, notes
+
+
+def run_plan(commands, notes, assume_yes=False):
+    """Show the plan, ask, then run it. Return True when every command succeeded."""
+    for note in notes:
+        console.status("INIT", note)
+    if not commands:
+        return False
+    console.status("INIT", "The following commands will be run:")
+    for command in commands:
+        console.plain(" " * console.TAG_WIDTH + " ".join(command))
+    if not console.confirm("Proceed?", default=True, assume_yes=assume_yes):
+        console.status("INIT", "Nothing was changed.")
+        return False
+    all_ok = True
+    for command in commands:
+        console.status("INIT", "Running: " + " ".join(command[:6]) + (" ..." if len(command) > 6 else ""))
+        try:
+            code = subprocess.run(command).returncode
+        except OSError as exc:
+            console.error("Could not run %s: %s" % (command[0], exc))
+            code = 1
+        if code != 0:
+            console.error("Command failed with exit code %s." % code)
+            all_ok = False
+    return all_ok
+
+
+def ensure_ready(assume_yes=False):
+    """Make sure a job can run; offer to install what is missing.
+
+    Returns True when ready. After a successful install the process restarts
+    itself once so freshly installed modules are importable.
+    """
+    problems = missing(check(deep=False))
+    if not problems:
+        return True
+    console.status("INIT", "Missing dependencies: %s" % ", ".join(problems))
+    if os.environ.get("UVT_BOOTSTRAPPED") == "1":
+        console.error("Dependencies are still missing after installation. Run 'uvt --doctor' for details.")
+        return False
+    commands, notes = repair_plan()
+    if not run_plan(commands, notes, assume_yes=assume_yes):
+        return False
+    console.status("INIT", "Dependencies installed. Restarting UVT...")
+    os.environ["UVT_BOOTSTRAPPED"] = "1"
+    try:
+        sys.stdout.flush()
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+    except OSError as exc:
+        console.error("Could not restart automatically (%s). Please run UVT again." % exc)
+    return False
+
+
+def doctor():
+    """Print a full health report. Return 0 when everything is healthy, else 5."""
+    from . import __version__
+
+    console.section("UVT Doctor")
+    console.info("UVT Fact Checker %s on %s" % (__version__, env.platform_name()))
+    console.info("Python %s (%s)" % (sys.version.split()[0], sys.executable))
+    if sys.version_info < env.MIN_PYTHON:
+        console.error("Python %d.%d or newer is required." % env.MIN_PYTHON)
+    console.info("Config: %s" % env.config_dir())
+    console.info("Reports: %s" % env.output_dir())
+    results = check(deep=True)
+    for item in results:
+        console.status("OK" if item["ok"] else "MISSING", "%-16s %s" % (item["name"], item["detail"]))
+    if env.IS_TERMUX:
+        for tool in ("termux-notification", "termux-dialog", "termux-wake-lock", "termux-open"):
+            found = shutil.which(tool)
+            console.status("OK" if found else "MISSING", "%-16s %s" % (tool, found or "install the termux-api package and the Termux:API app"))
+        numba = sys.modules.get("numba")
+        console.info("Numba: %s" % ("built-in shim (expected on Termux)" if numba is not None and not getattr(numba, "__file__", None) else "native module"))
+    problems = missing(results)
+    if problems:
+        console.warn("Problems found: %s. Run 'uvt --repair' to fix them." % ", ".join(problems))
+        return 5
+    console.ok("Everything UVT needs is installed and importable.")
+    return 0
+
+
+def repair(assume_yes=False):
+    """Reinstall Python dependencies. Never touches saved keys or settings."""
+    console.section("UVT Repair")
+    console.info("Saved API keys, settings and reports are NOT touched (use --reset for that).")
+    commands, notes = repair_plan(force=True)
+    commands.insert(0, _pip("cache", "purge"))
+    ok = run_plan(commands, notes, assume_yes=assume_yes)
+    if ok:
+        console.ok("Repair finished.")
+    return 0 if ok else 5
+
+
+def update(assume_yes=False):
+    """Upgrade yt-dlp, the component that breaks most often when sites change."""
+    console.section("UVT Update")
+    if not (env.IS_TERMUX or env.IS_WINDOWS or env.in_virtualenv()):
+        console.warn("This Python is managed by the operating system. Re-run install.sh to update UVT's environment.")
+        return 5
+    ok = run_plan([_pip("install", "--upgrade", "yt-dlp")], [], assume_yes=assume_yes)
+    if ok:
+        console.ok("yt-dlp is up to date.")
+    return 0 if ok else 5
+
+
+def clear_cache(assume_yes=False):
+    """Delete downloaded Whisper models and pip's cache after confirmation."""
+    console.section("UVT Cache Clear")
+    cache = env.whisper_cache_dir()
+    if os.path.isdir(cache):
+        console.warn("Whisper models at %s will be deleted and downloaded again on next use." % cache)
+        if console.confirm("Delete the Whisper model cache?", assume_yes=assume_yes):
+            shutil.rmtree(cache, ignore_errors=True)
+            console.ok("Whisper cache cleared.")
+        else:
+            console.info("Whisper cache kept.")
+    else:
+        console.info("No Whisper cache found.")
+    if console.confirm("Also purge pip's download cache?", assume_yes=assume_yes):
+        subprocess.run(_pip("cache", "purge"))
+    return 0

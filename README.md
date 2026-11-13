@@ -1,0 +1,240 @@
+<!--
+  ==============================================================================
+   Script Name      : README.md
+   Author           : Rocky Cooper (id10tmau5)
+   Version          : 2.0.0
+   Description      : What UVT Fact Checker is, how to install it on each
+                      platform, every command and setting, exit codes,
+                      troubleshooting and the project layout.
+   Requirements     : none (documentation)
+   Associated Files : CHANGELOG.md, docs/architecture.md, install.sh, install.ps1
+  ==============================================================================
+-->
+# UVT Fact Checker
+
+UVT (Universal Video Transcriber) takes a video link or a local file, transcribes the audio **on your own device** with
+Whisper, pulls out the factual claims, researches each one against live sources, and writes a Markdown report with
+verdicts, clickable citations, a short shareable debunk and the full transcript.
+
+It is built for Android/Termux first (one tap from the home screen or the share sheet) and also runs on Linux and
+Windows. There is a command line, an interactive menu and a local web interface.
+
+## Install
+
+### Android (Termux)
+
+Install Termux, Termux:API and Termux:Widget from F-Droid, then:
+
+```bash
+pkg install git python
+git clone https://github.com/id10tmau5/uvt-fact-checker.git ~/uvt-fact-checker
+bash ~/uvt-fact-checker/install.sh
+uvt --doctor
+```
+
+The installer uses Termux's own NumPy and PyTorch packages and creates:
+
+| What | Where |
+| --- | --- |
+| `uvt` command | `$PREFIX/bin/uvt` |
+| Home-screen widget: ask for a link and check it | `~/.shortcuts/UVT_Quick_Check.sh` |
+| Home-screen widget: open the web interface | `~/.shortcuts/UVT_Web_UI.sh` |
+| Share-sheet hook (Share -> Termux in any app) | `~/bin/termux-url-opener` |
+| Compatibility launcher for an existing v1 widget | `~/universal_video_transcriber.py` |
+
+An existing v1 script is kept as `~/universal_video_transcriber.py.v1.15.7.bak`. Saved v1 API keys are imported
+automatically the first time v2 runs. Run `termux-setup-storage` once if you want reports copied to `Documents/UVT`.
+
+### Linux
+
+```bash
+git clone https://github.com/id10tmau5/uvt-fact-checker.git ~/uvt-fact-checker
+bash ~/uvt-fact-checker/install.sh
+uvt --doctor
+```
+
+The installer creates a private virtual environment in `~/.local/share/uvt/venv`; it never changes the system Python
+and never uses `sudo`. Install ffmpeg yourself if it is missing (`sudo apt-get install -y ffmpeg`). Make sure
+`~/.local/bin` is on your `PATH`. No container is offered because UVT reads local video files and sends desktop
+notifications, which is simpler directly on the host.
+
+### Windows
+
+```powershell
+git clone https://github.com/id10tmau5/uvt-fact-checker.git "$env:USERPROFILE\uvt-fact-checker"
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\install.ps1"
+```
+
+Open a new terminal afterwards and run `uvt --doctor`. Install ffmpeg with `winget install --id Gyan.FFmpeg -e`.
+
+## Quick start
+
+```bash
+uvt                                   # interactive menu
+uvt "https://www.facebook.com/share/r/198qXNKnn4/"
+uvt /sdcard/Movies/video.mp4 -l       # local file, small speech model
+uvt --gui                             # web interface in your browser
+uvt --keys                            # add, replace or remove API keys
+```
+
+The first run asks which AI provider to use and offers to remember the answer, so later runs (including the widget)
+start working immediately. Change it any time with `uvt --set default_provider=<name>` or pick per run with `-P`.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `uvt <url or file>` | Transcribe and fact-check. Shared text containing a link works too. |
+| `-P, --provider NAME` | Provider for this run (name, id or menu number). `-P ask` shows the menu. |
+| `--no-ai` | Transcript only. |
+| `-l, --low-power` | Use the `tiny` Whisper model. |
+| `--whisper-model tiny\|base\|small\|medium` | Speech model size. Bigger is slower and better with names. |
+| `--language CODE` | Spoken language (default: auto-detect). |
+| `--research MODE` | Evidence source for this run (see below). |
+| `--quality fast\|balanced\|best` | Which model tier to prefer. |
+| `--max-claims N` | How many claims to research (1-25, default 8). |
+| `-o, --open` | Open the report when finished. |
+| `--gui [--host H] [--port N] [--no-browser]` | Start the web interface. |
+| `--keys` | Key manager (one key at a time; optional passphrase protection). |
+| `--set KEY=VALUE`, `--show-settings` | Change or list settings. |
+| `--install [--force]` | Create the command, shortcuts and share hook. |
+| `--doctor` | Check every dependency with a real import. |
+| `--update` | Upgrade yt-dlp. First thing to try when a site stops working. |
+| `--repair` | Reinstall dependencies. Keys, settings and reports are kept. |
+| `-c, --clear-cache` | Delete cached Whisper models (asks first). |
+| `-p, --purge` | Delete all saved reports (asks first). |
+| `-r, --reset` | Erase keys, settings and shortcuts (asks first). |
+| `-y, --yes` | Answer yes to confirmations. |
+| `--debug` | Show tracebacks. A log is always kept in the config folder (`uvt.log`). |
+| `-v, --version`, `-h, --help` | Version / help. |
+
+## Providers
+
+| # | Provider | Built-in web search | Notes |
+| --- | --- | --- | --- |
+| 1 | OpenAI / ChatGPT | yes | Responses API with the `web_search` tool |
+| 2 | Anthropic / Claude | yes | Web search must be enabled for your organisation in the Claude Console |
+| 3 | Google / Gemini | yes | Grounding with Google Search |
+| 4 | Perplexity AI | yes (always on) | Sonar models |
+| 5 | xAI / Grok | yes | Responses API with the `web_search` tool |
+| 6 | DeepSeek | no | Uses one of the search backends below |
+| 7 | Custom / Local | no | Any OpenAI-compatible server (Ollama, LM Studio, llama.cpp); no key needed |
+| 0 | Skip fact-check | - | Transcript only |
+
+For every provider UVT lists the available models, keeps only general text models, ranks them by tier and version
+(never alphabetically), retries temporary failures (429, 5xx, timeouts, empty answers) with backoff, honours
+`Retry-After`, and falls back to the next model. It never switches models to get around a safety block, and it never
+switches providers on its own. The report's `Model` line names only models that actually produced content;
+`Attempted Models` lists everything that was tried. Pin a model with `uvt --set models.<provider>=<model>`.
+
+## Research modes
+
+| Mode | Evidence comes from |
+| --- | --- |
+| `auto` (default) | The provider's own web search if it has one, otherwise the first configured backend below |
+| `native` | The provider's own web search |
+| `searxng` | Your SearXNG instance (`uvt --set searxng_url=https://...`; JSON output must be enabled in SearXNG) |
+| `brave` | Brave Search API (add the key under `uvt --keys`) |
+| `tavily` | Tavily Search API (add the key under `uvt --keys`) |
+| `duckduckgo` | Keyless fallback that reads DuckDuckGo's HTML results; can break or be rate limited |
+| `none` | No live sources; the report is clearly marked as not source-grounded |
+
+Google Fact Check Tools is queried per claim whenever its key is saved; it is optional. Source links in a report
+always come from what was retrieved, never from model prose, and results are ranked official > academic > fact-check
+> news > reference > other > social.
+
+## Web interface
+
+`uvt --gui` serves a single page on `http://127.0.0.1:8787` and opens it with a one-time session token. From there you
+can start a check (link, device path or uploaded file), watch progress, read and delete reports, copy the shareable
+debunk, and manage settings and keys. Key values are never sent back to the browser.
+
+`uvt --gui --host 0.0.0.0` makes it reachable from other devices on your network using the printed link. That link
+grants full control and the connection is not encrypted, so only do this on a network you trust.
+
+## Settings
+
+Stored in `settings.json` in the config folder (`~/.config/uvt`, or `%APPDATA%\UVT` on Windows).
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `default_provider` | (ask) | Provider id, or `none` |
+| `quality` | `balanced` | Model tier: `fast`, `balanced`, `best` |
+| `whisper_model` | `base` | `tiny`, `base`, `small`, `medium` |
+| `language` | (detect) | Spoken language code |
+| `research_mode` | `auto` | See Research modes |
+| `max_claims` | `8` | Claims researched per video |
+| `fetch_pages` | `true` | Read the top result pages, not only snippets |
+| `searxng_url` | | Address of your SearXNG instance |
+| `local_base_url` | `http://127.0.0.1:11434/v1` | OpenAI-compatible endpoint for Custom / Local |
+| `models.<provider>` | | Pin a model, e.g. `models.local=qwen3:8b` |
+| `export_dir` | `auto` | Copy reports here; `auto` = Android `Documents/UVT`, empty = off |
+| `auto_open` | `false` | Open each report when finished |
+| `threads` | `0` | CPU threads for Whisper (0 = automatic; Termux always uses 1) |
+| `http_timeout` | `120` | Seconds before an API request is abandoned |
+| `factcheck_language` | | Language filter for Google Fact Check |
+| `base_urls.<service>` | | Endpoint override (proxies, testing) |
+
+## API keys and security
+
+Keys live in `secrets.json`, encrypted with a key file stored next to it (both readable only by you). That protects
+against casual reads and accidental commits; it does not protect against someone who can read your whole account. For
+stronger protection turn on a passphrase in `uvt --keys`: the key is then derived from the passphrase, which is never
+stored, and every run asks for it (or reads `UVT_PASSPHRASE`). `UVT_KEY_<NAME>` environment variables override stored
+keys. Keys are sent in request headers, never in URLs.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Complete report (or transcript-only when AI was skipped) |
+| 1 | Usage or unexpected error |
+| 2 | Partial success: transcript saved, AI analysis failed |
+| 3 | The video or file could not be read |
+| 4 | Transcription failed |
+| 5 | A required dependency is missing |
+| 130 | Cancelled with Ctrl+C |
+
+## Troubleshooting
+
+| Symptom | Try |
+| --- | --- |
+| "The video could not be downloaded" | `uvt --update`, then try again |
+| Anything about missing or broken modules | `uvt --doctor`, then `uvt --repair` |
+| `pip check` complains about Numba on Termux | Expected. UVT ships a small Numba stand-in because native Numba does not build there |
+| Whisper model fails to load | `uvt --clear-cache` to re-download it |
+| "Saved API keys could not be decrypted" | Re-enter them with `uvt --keys`, or `uvt --reset` |
+| Names are misspelled in the transcript | `--whisper-model small`; the fact-check step already corrects obvious ones |
+| Claude: research falls back to DuckDuckGo | Enable web search for your organisation in the Claude Console |
+| Widget does nothing | Install the Termux:API app and run `pkg install termux-api`, then `uvt --install` |
+| Need details about a failure | `uvt --debug ...`, or read `uvt.log` in the config folder |
+
+## Project layout
+
+```text
+uvt-fact-checker/
+├── README.md, CHANGELOG.md, .gitignore, .gitattributes
+├── install.sh            installer for Termux and Linux
+├── install.ps1           installer for Windows
+├── src/uvt/              the application (see docs/architecture.md)
+│   └── providers/        one adapter per AI provider
+├── tests/                unit and end-to-end tests with mock services
+├── scripts/              build.py (single-file build, version tools), uvt_env_probe.sh
+├── docs/                 architecture.md, v1.16.0-handoff.md (the original specification)
+├── samples/              example v1.15.7 reports kept for regression comparison
+└── dist/                 build output (git-ignored)
+```
+
+## Development
+
+```bash
+python3 -m unittest discover -s tests        # full test suite, no network needed
+python3 scripts/build.py build               # creates dist/uvt.pyz
+python3 scripts/build.py set-version 2.0.1   # version constant and every file header in one step
+```
+
+The version lives in `src/uvt/__init__.py`. Git tag `v1.15.7` is the last single-file release and the rollback point.
+
+## License
+
+No license has been chosen yet, so all rights are reserved by the author. Pick one before making the repository public.

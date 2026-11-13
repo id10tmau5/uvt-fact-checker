@@ -1,0 +1,83 @@
+<!--
+  ==============================================================================
+   Script Name      : CHANGELOG.md
+   Author           : Rocky Cooper (id10tmau5)
+   Version          : 2.0.0
+   Description      : Release history in Keep a Changelog format, newest first.
+   Requirements     : none (documentation)
+   Associated Files : README.md, src/uvt/__init__.py (version constant)
+  ==============================================================================
+-->
+# Changelog
+
+All notable changes to UVT Fact Checker are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow semantic versioning.
+
+## [2.0.0] - 2026-11-13
+
+A ground-up rebuild as a modular package. The Termux multiprocessing and Numba workarounds and the Gemini
+retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
+
+### Added
+
+- **Research engine.** Claims are extracted from the whole transcript (chunked), de-duplicated and ranked; each
+  important claim is researched on its own; verdicts use a nine-level vocabulary with a confidence level.
+- **Live evidence sources:** provider web search (OpenAI, Anthropic, Gemini, Perplexity, xAI), SearXNG, Brave, Tavily
+  and a keyless DuckDuckGo fallback. Google Fact Check is queried per claim and is optional.
+- **Citations that cannot be invented:** source links come only from retrieval; results are ranked by source quality.
+- **New report:** URL provenance (input, canonical, alternates), `Provider`, `Model`, `Attempted Models`,
+  `Research Mode`, shareable debunk, claim-by-claim findings, rhetoric flags, numbered sources, timestamped transcript.
+- **Provider parity:** model discovery, tier ranking, retries with backoff and `Retry-After`, model fallback and an
+  audit trail for all seven providers.
+- **Local web interface** (`uvt --gui`).
+- **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
+  with a Share button, failure notifications, reports copied to `Documents/UVT`.
+- `-v/--version`, `-P/--provider`, `--no-ai`, `--whisper-model`, `--language`, `--research`, `--quality`,
+  `--max-claims`, `--keys`, `--set`, `--show-settings`, `--install`, `--doctor`, `--update`, `--debug`, `-y/--yes`.
+- Saved default provider, per-key management, optional passphrase protection, automatic import of v1 keys.
+- Windows support, `install.sh`, `install.ps1`, single-file build (`uvt.pyz`), test suite with mock services.
+
+### Changed
+
+- Custom / Local now talks to any OpenAI-compatible endpoint and discovers its models (was hard-wired to `llama3`).
+- `--repair` reinstalls dependencies only and no longer deletes saved keys; `-c` asks before deleting.
+- Dependency checks before a job no longer import Whisper and PyTorch; `--doctor` does the deep check.
+- Nothing is installed, copied or edited at start-up any more; integration happens only through `uvt --install`.
+- Linux installs use a private virtual environment; `sudo` is never invoked.
+- Whisper uses all CPU threads outside Termux; half precision follows GPU availability.
+- Report filenames include the year and the video title.
+
+### Fixed
+
+- OpenAI model selection could pick an image model (reverse-alphabetical sort).
+- Retired hard-coded model names for xAI and the Anthropic fallback.
+- Anthropic answers were cut off at 1,024 tokens.
+- Requests to providers other than Gemini had no timeout.
+- A Google Fact Check 403 aborted the whole analysis; the key was effectively mandatory.
+- Download and transcription failures exited with code 0 and sent no notification.
+- Only the first 3,000 characters of a transcript were analysed.
+- Running the script from another folder overwrote `~/universal_video_transcriber.py`.
+- Every start wiped the shared temporary folder, breaking a job already running.
+- Key-store errors and mistyped menu numbers were reported as "skipped by user".
+- Hard-quota detection never matched Gemini's messages ("rate" matched inside "generate").
+- 500/502/504 responses and timeouts were not retried.
+- API keys were sent in URL query strings; the key file was briefly world-readable when created.
+- Report metadata lines ran together when rendered; "## 4." appeared without sections 1-3.
+
+### Removed
+
+- The `uvt` alias written to `~/.bashrc` (replaced by a launcher on the PATH).
+- Automatic `sudo apt-get` during bootstrap.
+
+## [1.15.7] - 2026-08-25
+
+Last single-file release (git tag `v1.15.7`). Safe Gemini response parsing, finish-reason diagnostics, Flash-Lite
+fallbacks, thinking disabled on Gemini 2.5 Flash.
+
+## [1.15.6] - 2026-08-25
+
+Gemini multi-model fallback and retries for HTTP 429/503.
+
+## [1.15.5] - 2026-08-25
+
+Real import checks for dependencies, capability-filtered Gemini model selection, partial-success reports.

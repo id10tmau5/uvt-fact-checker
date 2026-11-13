@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# ==============================================================================
+#  Script Name      : install.sh
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Installs UVT Fact Checker on Android/Termux or Linux.
+#                     Termux: installs the native packages UVT relies on.
+#                     Linux: creates a private virtual environment (the system
+#                     Python is never modified and sudo is never used).
+#                     Then copies the single-file app and runs 'uvt --install'
+#                     to create the command, widget shortcuts and share hook.
+#  Requirements     : bash, Python 3.9+; Termux (pkg) or Linux with python3-venv
+#  Associated Files : dist/uvt.pyz (built on demand by scripts/build.py),
+#                     ~/.local/share/uvt/ (install location), README.md
+# ==============================================================================
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_DIR="${UVT_INSTALL_DIR:-$HOME/.local/share/uvt}"
+ASSUME_YES=0
+DRY_RUN=0
+SKIP_DEPS=0
+FORCE_HOOKS=0
+PLATFORM=""
+PYTHON=""
+
+# Print a tagged status line.
+say() { printf '[%s] %s\n' "$1" "$2"; }
+
+# Print an error and stop with exit code 1.
+die() { say "ERROR" "$1" >&2; exit 1; }
+
+# Show usage.
+usage() {
+    cat <<EOF
+Usage: ./install.sh [options]
+
+  -y, --yes        Do not ask before installing packages.
+  -n, --dry-run    Show what would be done; change nothing.
+      --skip-deps  Install UVT itself but no dependencies (for re-installs).
+      --force      Replace an existing Android share hook that UVT did not create.
+  -h, --help       Show this help.
+
+Installs to: $INSTALL_DIR  (override with UVT_INSTALL_DIR)
+After installing, run:  uvt --doctor
+Exit codes: 0 success, 1 error, 2 cancelled by the user.
+EOF
+}
+
+# Read command-line options into the global flags.
+parse_args() {
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            -y|--yes) ASSUME_YES=1 ;;
+            -n|--dry-run) DRY_RUN=1 ;;
+            --skip-deps) SKIP_DEPS=1 ;;
+            --force) FORCE_HOOKS=1 ;;
+            -h|--help) usage; exit 0 ;;
+            *) usage >&2; die "Unknown option: $1" ;;
+        esac
+        shift
+    done
+}
+
+# Run a command, or only print it in dry-run mode.
+run() {
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        say "DRY-RUN" "$*"
+    else
+        "$@"
+    fi
+}
+
+# Ask a yes/no question; --yes answers yes. Returns 0 for yes.
+confirm() {
+    local answer=""
+    if [[ "$ASSUME_YES" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
+        return 0
+    fi
+    read -r -p "$1 [Y/n]: " answer || true
+    [[ -z "$answer" || "$answer" =~ ^[Yy] ]]
+}
+
+# Decide whether this is Termux or a regular Linux system.
+detect_platform() {
+    if [[ "${PREFIX:-}" == *com.termux* ]]; then
+        PLATFORM="termux"
+    elif [[ "$(uname -s)" == "Linux" ]]; then
+        PLATFORM="linux"
+    else
+        PLATFORM="other"
+        say "WARNING" "$(uname -s) is not an officially supported platform; continuing with the Linux steps."
+    fi
+    say "INFO" "Platform: $PLATFORM"
+}
+
+# Find a Python interpreter that is new enough (3.9+).
+find_python() {
+    local candidate=""
+    for candidate in python3 python; do
+        if command -v "$candidate" >/dev/null 2>&1 &&
+            "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
+            PYTHON="$(command -v "$candidate")"
+            say "INFO" "Python: $PYTHON ($("$PYTHON" -c 'import platform; print(platform.python_version())'))"
+            return 0
+        fi
+    done
+    if [[ "$PLATFORM" == "termux" ]]; then
+        die "Python 3.9+ was not found. Install it with:  pkg install python"
+    fi
+    die "Python 3.9+ was not found. Install it with your package manager, e.g.:  sudo apt-get install -y python3 python3-venv"
+}
+
+# Build dist/uvt.pyz if it is not there yet.
+ensure_archive() {
+    if [[ ! -f "$SCRIPT_DIR/dist/uvt.pyz" ]]; then
+        [[ -f "$SCRIPT_DIR/scripts/build.py" ]] || die "dist/uvt.pyz is missing and scripts/build.py is not available to build it."
+        say "INFO" "Building the single-file app..."
+        run "$PYTHON" "$SCRIPT_DIR/scripts/build.py" build
+    fi
+}
+
+# Termux: native packages first (NumPy/PyTorch come from pkg, never from pip),
+# then the pure-Python pieces. Numba is deliberately not installed.
+install_termux_deps() {
+    say "INFO" "Termux packages: python-cryptography ffmpeg termux-api tur-repo python-numpy python-torch (+ build tools)"
+    confirm "Install or update these packages now?" || { say "INFO" "Cancelled."; exit 2; }
+    run pkg update -y
+    run pkg install -y python-cryptography ffmpeg termux-api which
+    run pkg install -y tur-repo
+    run pkg install -y python-numpy python-torch rust binutils cmake ninja
+    run "$PYTHON" -m pip install setuptools-rust
+    run "$PYTHON" -m pip install --upgrade yt-dlp more-itertools tiktoken tqdm regex
+    run "$PYTHON" -m pip install --no-deps openai-whisper
+}
+
+# Linux: a private virtual environment, so the system Python stays untouched.
+install_linux_deps() {
+    local venv="$INSTALL_DIR/venv"
+    say "INFO" "A private Python environment will be created at $venv"
+    say "INFO" "Packages: yt-dlp, openai-whisper (pulls in PyTorch, a download of 1-3 GB), cryptography"
+    confirm "Create the environment and install these packages now?" || { say "INFO" "Cancelled."; exit 2; }
+    if [[ ! -x "$venv/bin/python" ]]; then
+        run "$PYTHON" -m venv "$venv" ||
+            die "Could not create a virtual environment. On Debian/Ubuntu run:  sudo apt-get install -y python3-venv"
+    fi
+    run "$venv/bin/python" -m pip install --upgrade pip
+    run "$venv/bin/python" -m pip install --upgrade yt-dlp openai-whisper cryptography
+}
+
+# Install dependencies for the detected platform and choose the runtime Python.
+install_deps() {
+    if [[ "$SKIP_DEPS" -eq 1 ]]; then
+        say "INFO" "Skipping dependency installation (--skip-deps)."
+    elif [[ "$PLATFORM" == "termux" ]]; then
+        install_termux_deps
+    else
+        install_linux_deps
+    fi
+    if [[ "$PLATFORM" != "termux" && -x "$INSTALL_DIR/venv/bin/python" ]]; then
+        PYTHON="$INSTALL_DIR/venv/bin/python"
+    fi
+}
+
+# Copy the app into place.
+install_app() {
+    run mkdir -p "$INSTALL_DIR"
+    run cp "$SCRIPT_DIR/dist/uvt.pyz" "$INSTALL_DIR/uvt.pyz"
+    if [[ "$DRY_RUN" -eq 0 ]]; then
+        say "OK" "App installed: $INSTALL_DIR/uvt.pyz"
+    fi
+}
+
+# Create the 'uvt' command, the compatibility launcher and (on Android) the shortcuts.
+install_hooks() {
+    if [[ "$FORCE_HOOKS" -eq 1 ]]; then
+        run "$PYTHON" "$INSTALL_DIR/uvt.pyz" --install --force
+    else
+        run "$PYTHON" "$INSTALL_DIR/uvt.pyz" --install
+    fi
+}
+
+# Warn about anything the user still has to do by hand.
+report_result() {
+    if ! command -v ffmpeg >/dev/null 2>&1; then
+        say "WARNING" "ffmpeg is not installed. Install it with your package manager, e.g.:  sudo apt-get install -y ffmpeg"
+    fi
+    if [[ "$DRY_RUN" -eq 1 ]]; then
+        say "OK" "Dry run finished. Nothing was changed."
+    else
+        say "OK" "Finished. Check the installation with:  uvt --doctor"
+    fi
+}
+
+main() {
+    parse_args "$@"
+    detect_platform
+    find_python
+    ensure_archive
+    install_deps
+    install_app
+    install_hooks
+    report_result
+}
+
+main "$@"
