@@ -97,14 +97,20 @@ def _clear_ticker_line():
         _line_dirty = False
 
 
+def _emit(text):
+    """Print text, replacing characters the terminal's encoding cannot show."""
+    try:
+        print(text, flush=True)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, "encoding", None) or "ascii"
+        print(text.encode(encoding, "replace").decode(encoding), flush=True)
+
+
 def status(tag, message):
     """Print one tagged status line and mirror it to listeners and the log."""
     with _lock:
         _clear_ticker_line()
-        try:
-            print(format_status(tag, message), flush=True)
-        except UnicodeEncodeError:
-            print(format_status(tag, message).encode("ascii", "replace").decode("ascii"), flush=True)
+        _emit(format_status(tag, message))
         sinks = list(_sinks)
     _write_log("[" + tag + "] " + str(message))
     for sink in sinks:
@@ -149,14 +155,14 @@ def debug_exception(context):
     if _debug:
         with _lock:
             _clear_ticker_line()
-            print(text, flush=True)
+            _emit(text)
 
 
 def section(title):
     """Print a blank line and a phase header so phases are visually separated."""
     with _lock:
         _clear_ticker_line()
-        print("\n--- " + title + " ---", flush=True)
+        _emit("\n--- " + title + " ---")
         sinks = list(_sinks)
     _write_log("--- " + title + " ---")
     for sink in sinks:
@@ -170,7 +176,7 @@ def plain(text=""):
     """Print text with no tag (menus, banners)."""
     with _lock:
         _clear_ticker_line()
-        print(text, flush=True)
+        _emit(text)
 
 
 def format_elapsed(seconds):
@@ -243,7 +249,7 @@ class Ticker:
                     except Exception:
                         pass
                 if not is_tty and not sinks:
-                    print(format_status(self.tag, message), flush=True)
+                    _emit(format_status(self.tag, message))
 
 
 def ask(prompt, default=""):

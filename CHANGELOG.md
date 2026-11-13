@@ -64,6 +64,14 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - API keys were sent in URL query strings; the key file was briefly world-readable when created.
 - Report metadata lines ran together when rendered; "## 4." appeared without sections 1-3.
 
+### Security
+
+- The web page's Markdown renderer emits each token once (a crafted source URL could previously inject an event
+  handler); scripts run only with a per-response nonce; model-written prose can no longer carry links.
+- Page fetching refuses every non-public address, including carrier-grade NAT/tailnet ranges; API keys are not sent
+  across redirects to another host; shared text is passed after `--` so it can never be read as an option.
+- `--purge` removes only `UVT_*.md` reports and `--reset` only UVT's own config files.
+
 ### Removed
 
 - The `uvt` alias written to `~/.bashrc` (replaced by a launcher on the PATH).

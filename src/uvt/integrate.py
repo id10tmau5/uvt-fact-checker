@@ -106,9 +106,11 @@ def write_launcher():
     folder = bin_dir()
     if env.IS_WINDOWS:
         path = os.path.join(folder, "uvt.cmd")
-        body = "@echo off\r\n%s\r\n\"%s\" \"%s\" %%*\r\n" % (
-            header("uvt.cmd", "Starts UVT Fact Checker.", "Windows, Python 3.9+", args[0], comment="REM").replace("\n", "\r\n"),
-            python, args[0])
+        # cmd.exe reads batch files in the OEM code page: switch to UTF-8 so non-ASCII
+        # profile paths survive, and double any % so it is not taken as a variable.
+        body = "@echo off\r\nchcp 65001 >nul\r\n%s\r\n\"%s\" \"%s\" %%*\r\n" % (
+            header("uvt.cmd", "Starts UVT Fact Checker.", "Windows, Python 3.9+", args[0], comment="REM").replace("%", "%%").replace("\n", "\r\n"),
+            python.replace("%", "%%"), args[0].replace("%", "%%"))
         _write(path, body, newline="")
         return path
     path = os.path.join(folder, "uvt")
@@ -193,7 +195,7 @@ if [ -z "$URL" ]; then
     exit 0
 fi
 command -v termux-toast >/dev/null 2>&1 && termux-toast "Starting UVT..."
-"$UVT" "$URL"
+"$UVT" -- "$URL"
 CODE=$?
 finish
 exit "$CODE"
@@ -207,7 +209,7 @@ exec {uvt} --gui
 URL_OPENER_SCRIPT = """{shebang}
 {header}
 # Android runs this with the shared URL (or shared text) as the first argument.
-{uvt} "$1"
+{uvt} -- "$1"
 CODE=$?
 printf '\\n[UVT] Finished. Press Enter to close. '
 read -r _ || true

@@ -145,7 +145,7 @@ a{color:var(--accent)}
     </div>
   </section>
 </main>
-<script>
+<script nonce="__UVT_NONCE__">
 "use strict";
 (function () {
   var token = "";
@@ -178,18 +178,29 @@ a{color:var(--accent)}
   }
 
   // --- minimal, safe Markdown renderer: everything is escaped first -----------------
-  function inline(s) {
+  function fmt(s) {
+    // Plain text only: escape, then apply bold/italic. Never sees or emits links.
     s = esc(s);
-    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_, text, url) {
-      return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + text + "</a>";
-    });
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     s = s.replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
-    s = s.replace(/(^|[\s(,])(https?:\/\/[^\s<)]+)/g, function (_, pre, url) {
-      return pre + '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + "</a>";
-    });
     return s.replace(/\\([\[\]|])/g, "$1");
+  }
+  function anchor(url, html) {
+    if (!/^https?:\/\/[^\s"'<>`]+$/.test(url)) { return null; }
+    return '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + html + "</a>";
+  }
+  function inline(s) {
+    // One pass over the RAW text: each token is emitted once and never re-scanned,
+    // so a URL can never be rewritten into markup inside another tag.
+    var re = /`([^`]+)`|\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]]+)/g, out = "", last = 0, m, a;
+    while ((m = re.exec(s)) !== null) {
+      out += fmt(s.slice(last, m.index));
+      if (m[1] !== undefined) { out += "<code>" + esc(m[1]) + "</code>"; }
+      else if (m[3] !== undefined) { a = anchor(m[3], fmt(m[2])); out += a === null ? fmt(m[0]) : a; }
+      else { a = anchor(m[4], esc(m[4])); out += a === null ? esc(m[4]) : a; }
+      last = re.lastIndex;
+    }
+    return out + fmt(s.slice(last));
   }
   function render(md) {
     var out = [], lines = md.split("\n"), list = [], para = [];

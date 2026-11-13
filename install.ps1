@@ -66,7 +66,8 @@ function Invoke-Step {
     $previous = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $Exe @Arguments 2>&1 | Out-Host
+        # Convert stderr records to plain text so 5.1 does not paint progress output as errors.
+        & $Exe @Arguments 2>&1 | ForEach-Object { "$_" } | Out-Host
         $code = $LASTEXITCODE
     }
     finally {
@@ -86,7 +87,7 @@ function Find-Python {
     )
     foreach ($candidate in $candidates) {
         if (-not (Get-Command $candidate.Exe -ErrorAction SilentlyContinue)) { continue }
-        $probe = $candidate.Args + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 9) else "")')
+        $probe = $candidate.Args + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 9) else str())')
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try { $found = (& $candidate.Exe @probe 2>$null | Select-Object -First 1) }
@@ -111,6 +112,17 @@ function Get-Archive {
     return $archive
 }
 
+# Return $true when the virtual environment exists and its pip works.
+function Test-VenvHealthy {
+    param([string]$VenvPython)
+    if (-not (Test-Path -LiteralPath $VenvPython)) { return $false }
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & $VenvPython -m pip --version 2>&1 | Out-Null; $ok = ($LASTEXITCODE -eq 0) }
+    finally { $ErrorActionPreference = $previous }
+    return $ok
+}
+
 # Create the private virtual environment and install the Python packages.
 function Install-Dependencies {
     param([string]$Python)
@@ -126,7 +138,11 @@ function Install-Dependencies {
             Write-Status 'INFO' 'Cancelled.'
             exit 2
         }
-        if (-not (Test-Path -LiteralPath $venvPython)) {
+        if (-not (Test-VenvHealthy -VenvPython $venvPython)) {
+            if ((Test-Path -LiteralPath $venv) -and (-not $DryRun)) {
+                # A half-created environment (no pip) would fail forever; start clean.
+                Remove-Item -LiteralPath $venv -Recurse -Force
+            }
             Invoke-Step -Exe $Python -Arguments @('-m', 'venv', $venv)
         }
         Invoke-Step -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', 'pip')
@@ -153,15 +169,18 @@ function Install-App {
 # Add the uvt command folder to the user's PATH (no admin rights needed).
 function Add-UserPath {
     param([string]$Folder)
-    $current = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if ($null -eq $current) { $current = '' }
+    # Read the raw registry value so entries such as %USERPROFILE%\bin are kept unexpanded.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    $current = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
     $parts = @($current -split ';' | Where-Object { $_ -ne '' })
-    if ($parts -contains $Folder) { return }
+    if ($parts -contains $Folder) { $key.Close(); return }
     if ($DryRun) {
+        $key.Close()
         Write-Status 'DRY-RUN' ("add {0} to the user PATH" -f $Folder)
         return
     }
-    [Environment]::SetEnvironmentVariable('Path', (($parts + $Folder) -join ';'), 'User')
+    $key.SetValue('Path', (($parts + $Folder) -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+    $key.Close()
     Write-Status 'OK' ("Added {0} to your PATH. Open a new terminal to use the 'uvt' command." -f $Folder)
 }
 
