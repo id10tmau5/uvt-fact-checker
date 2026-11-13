@@ -1,0 +1,218 @@
+# ==============================================================================
+#  Script Name      : base.py
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : The provider adapter contract plus the resilience logic
+#                     every provider shares: model discovery, intentional
+#                     ranking (never alphabetical), retries with backoff that
+#                     respect Retry-After, fallback to the next model, and an
+#                     audit trail of what was tried and what actually answered.
+#  Requirements     : Python 3.9+
+#  Associated Files : net.py, console.py, providers/*.py
+# ==============================================================================
+"""Shared provider adapter base class."""
+
+import re
+import time
+
+from .. import console, net
+
+BACKOFF_SECONDS = (5, 15, 30)
+MAX_ATTEMPTS_PER_MODEL = 3
+MAX_MODELS_PER_CALL = 4
+MAX_RETRY_WAIT = 60
+QUALITY_ORDER = {
+    "fast": ("fast", "balanced", "best"),
+    "balanced": ("balanced", "fast", "best"),
+    "best": ("best", "balanced", "fast"),
+}
+
+
+class LLMResult:
+    """The outcome of one successful model call."""
+
+    def __init__(self, text, model, citations=None, usage=None, truncated=False):
+        self.text = text
+        self.model = model
+        self.citations = citations or []   # list of {"url":..., "title":...}
+        self.usage = usage or {}
+        self.truncated = truncated
+
+
+class AllModelsFailed(Exception):
+    """Raised when no candidate model produced a usable answer."""
+
+    def __init__(self, message, last_error=None):
+        super().__init__(message)
+        self.last_error = last_error
+
+
+def version_tuple(text):
+    """Turn '3.5' or '4-5' into (3, 5) for numeric (not alphabetical) sorting."""
+    return tuple(int(part) for part in re.findall(r"\d+", text or "")[:3]) or (0,)
+
+
+def dedupe_citations(citations):
+    """Drop duplicate and non-http citations while keeping the first-seen order."""
+    seen = set()
+    clean = []
+    for item in citations or []:
+        url = str((item or {}).get("url") or "").strip()
+        if not net.is_http_url(url) or url in seen:
+            continue
+        seen.add(url)
+        clean.append({"url": url, "title": str(item.get("title") or "").strip(), "date": str(item.get("date") or "").strip()})
+    return clean
+
+
+class Provider:
+    """Base class for one AI provider.
+
+    Subclasses set the class attributes and implement discover() (optional),
+    tier_of() and call(). Everything about retrying and falling back lives here
+    so all providers behave the same way.
+    """
+
+    id = ""
+    label = ""
+    default_base = ""
+    native_search = False
+    needs_key = True
+    fallback_models = ()
+
+    def __init__(self, api_key="", settings=None):
+        self.api_key = api_key or ""
+        self.settings = settings or {}
+        self.base_url = (self.settings.get("base_urls") or {}).get(self.id) or self.default_base
+        self.timeout = int(self.settings.get("http_timeout") or 120)
+        self.quality = self.settings.get("quality") or "balanced"
+        self.pinned = (self.settings.get("models") or {}).get(self.id, "")
+        self.attempts = []        # audit trail: {"model", "outcome"}
+        self.models_used = []     # models that actually produced content
+        self._candidates = None
+        self.inventory_time = ""
+
+    # -- to be provided by subclasses ---------------------------------------
+    def discover(self):
+        """Return model ids from the provider's model-list endpoint (may raise)."""
+        return []
+
+    def tier_of(self, model_id):
+        """Return 'fast', 'balanced', 'best' for a usable text model, else None."""
+        return "balanced"
+
+    def sort_key(self, model_id):
+        """Return a key where larger means newer/preferred within a tier."""
+        return version_tuple(model_id)
+
+    def call(self, model, system, user, web_search=False, max_tokens=4096):
+        """Send one request to one model and return an LLMResult (may raise ApiError)."""
+        raise NotImplementedError
+
+    # -- shared logic -------------------------------------------------------
+    def rank(self, model_ids):
+        """Order usable models: preferred quality tier first, newest first."""
+        tiers = {"fast": [], "balanced": [], "best": []}
+        for model_id in model_ids:
+            tier = self.tier_of(model_id)
+            if tier in tiers and model_id not in tiers[tier]:
+                tiers[tier].append(model_id)
+        ordered = []
+        for tier in QUALITY_ORDER.get(self.quality, QUALITY_ORDER["balanced"]):
+            ordered.extend(sorted(tiers[tier], key=self.sort_key, reverse=True))
+        return ordered
+
+    def candidates(self):
+        """Return the ordered list of models to try (discovered once per run)."""
+        if self._candidates is not None:
+            return self._candidates
+        console.status("MODEL", "Discovering available %s models..." % self.label)
+        discovered = []
+        try:
+            discovered = list(self.discover())
+        except net.ApiError as exc:
+            if exc.kind == net.AUTH:
+                raise
+            console.warn("Model list lookup failed (%s). Using the built-in fallback list." % exc)
+        except Exception as exc:
+            console.warn("Model list lookup failed (%s). Using the built-in fallback list." % exc)
+        self.inventory_time = time.strftime("%Y-%m-%d %H:%M:%S")
+        ordered = self.rank(discovered)
+        if discovered:
+            console.status("MODEL", "Found %d models, %d usable for analysis." % (len(discovered), len(ordered)))
+        if not ordered:
+            # Built-in names are a safety net for when discovery fails or finds nothing usable.
+            ordered = list(self.fallback_models)
+        if self.pinned:
+            ordered = [self.pinned] + [m for m in ordered if m != self.pinned]
+        if not ordered:
+            raise AllModelsFailed("No usable %s model was found." % self.label)
+        console.status("MODEL", "Preferred model: %s" % ordered[0])
+        self._candidates = ordered
+        return ordered
+
+    def _promote(self, model):
+        """Move a model that just worked to the front for the next call."""
+        if self._candidates and model in self._candidates:
+            self._candidates.remove(model)
+            self._candidates.insert(0, model)
+
+    def _record(self, model, outcome):
+        """Add one entry to the audit trail (consecutive duplicates are merged)."""
+        if self.attempts and self.attempts[-1]["model"] == model and self.attempts[-1]["outcome"] == outcome:
+            self.attempts[-1]["count"] += 1
+        else:
+            self.attempts.append({"model": model, "outcome": outcome, "count": 1})
+
+    def generate(self, system, user, web_search=False, max_tokens=4096, purpose="analysis"):
+        """Get an answer, retrying transient failures and falling back by model.
+
+        Explicit safety/content blocks and authentication errors are raised
+        immediately: fallback is for capacity problems, never a way around a
+        provider's safeguards.
+        """
+        models = self.candidates()[:MAX_MODELS_PER_CALL]
+        last_error = None
+        for index, model in enumerate(models):
+            for attempt in range(1, MAX_ATTEMPTS_PER_MODEL + 1):
+                try:
+                    with console.Ticker("AI", "%s: waiting for %s" % (purpose.capitalize(), model)):
+                        result = self.call(model, system, user, web_search=web_search, max_tokens=max_tokens)
+                    if not (result.text or "").strip():
+                        raise net.ApiError(net.EMPTY, "%s returned an empty response." % model)
+                    self._record(model, "success")
+                    if model not in self.models_used:
+                        self.models_used.append(model)
+                    self._promote(model)
+                    console.ok("Response received from %s." % model)
+                    return result
+                except net.ApiError as exc:
+                    last_error = exc
+                    self._record(model, exc.short())
+                    if exc.kind in (net.AUTH, net.BLOCKED):
+                        raise
+                    if exc.kind in net.RETRYABLE and attempt < MAX_ATTEMPTS_PER_MODEL:
+                        wait = exc.retry_after or BACKOFF_SECONDS[min(attempt - 1, len(BACKOFF_SECONDS) - 1)]
+                        if wait > MAX_RETRY_WAIT:
+                            console.warn("%s asked for a %ds wait; trying another model instead." % (model, wait))
+                            break
+                        console.warn("%s: %s Retrying in %ds (%d/%d)..." % (model, exc, wait, attempt, MAX_ATTEMPTS_PER_MODEL))
+                        time.sleep(wait)
+                        continue
+                    console.warn("%s did not produce a usable response (%s)." % (model, exc))
+                    break
+            if index + 1 < len(models):
+                console.status("MODEL", "Falling back to %s..." % models[index + 1])
+        raise AllModelsFailed(
+            "No %s model produced a usable response. Last error: %s" % (self.label, last_error),
+            last_error=last_error,
+        )
+
+    def audit(self):
+        """Return a summary of attempts for the report's metadata block."""
+        return {
+            "provider": self.label,
+            "models_used": list(self.models_used),
+            "attempts": list(self.attempts),
+            "inventory_time": self.inventory_time,
+        }

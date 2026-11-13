@@ -1,0 +1,60 @@
+# ==============================================================================
+#  Script Name      : __init__.py
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Provider registry: the menu order, lookup by number, id
+#                     or name, and a factory that builds a ready adapter.
+#  Requirements     : Python 3.9+
+#  Associated Files : base.py, openai_style.py, anthropic.py, gemini.py
+# ==============================================================================
+"""Provider registry."""
+
+from .anthropic import AnthropicProvider
+from .base import AllModelsFailed, LLMResult, Provider
+from .gemini import GeminiProvider
+from .openai_style import DeepSeekProvider, LocalProvider, OpenAIProvider, PerplexityProvider, XAIProvider
+
+# Menu order is the same as v1.x so muscle memory still works.
+PROVIDER_CLASSES = (
+    OpenAIProvider,
+    AnthropicProvider,
+    GeminiProvider,
+    PerplexityProvider,
+    XAIProvider,
+    DeepSeekProvider,
+    LocalProvider,
+)
+BY_ID = {cls.id: cls for cls in PROVIDER_CLASSES}
+SKIP_LABEL = "Skip Fact-Check (no AI analysis)"
+
+__all__ = ["AllModelsFailed", "LLMResult", "Provider", "PROVIDER_CLASSES", "BY_ID", "SKIP_LABEL", "resolve", "build", "menu"]
+
+
+def menu():
+    """Return [(number, id, label)] for the provider menu, ending with skip."""
+    rows = [(str(index), cls.id, cls.label) for index, cls in enumerate(PROVIDER_CLASSES, start=1)]
+    rows.append(("0", "none", SKIP_LABEL))
+    return rows
+
+
+def resolve(value):
+    """Turn a menu number, id or (partial) label into a provider id.
+
+    Returns "none" for skip, or None when the value matches nothing.
+    """
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    if text in ("0", "none", "skip", "off", "no-ai"):
+        return "none"
+    for number, provider_id, label in menu():
+        if text in (number, provider_id):
+            return provider_id
+    matches = [pid for _, pid, label in menu() if pid != "none" and text in label.lower()]
+    return matches[0] if len(matches) == 1 else None
+
+
+def build(provider_id, keystore, settings):
+    """Create the adapter for provider_id with its key and settings."""
+    cls = BY_ID[provider_id]
+    return cls(api_key=keystore.get(provider_id), settings=settings)

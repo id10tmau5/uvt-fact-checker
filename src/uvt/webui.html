@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<!--
+  ==============================================================================
+   Script Name      : webui.html
+   Author           : Rocky Cooper (id10tmau5)
+   Version          : 2.0.0
+   Description      : The single page served by the UVT web interface: start a
+                      check, watch progress, read reports, manage settings and
+                      API keys. No external resources; works offline.
+   Requirements     : Any modern browser; served by webui.py
+   Associated Files : webui.py (JSON API under /api/)
+  ==============================================================================
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UVT Fact Checker</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1b1f24;--muted:#5b6470;--line:#d9dde3;--accent:#0b6bcb;--accent-ink:#fff;--ok:#1a7f4b;--warn:#9a6700;--bad:#c62828;--code:#eef1f4}
+@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1b2026;--ink:#e7eaee;--muted:#9aa4b1;--line:#2e353e;--accent:#4c9ff0;--accent-ink:#06121f;--ok:#4cc38a;--warn:#e3b341;--bad:#ff7b72;--code:#242b33}}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;flex:1 1 auto}
+header small{color:var(--muted);font-weight:400}
+nav{display:flex;gap:4px}
+nav button{background:none;border:0;color:var(--muted);padding:8px 12px;border-radius:8px;font:inherit;cursor:pointer}
+nav button[aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
+main{max-width:860px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+h2{font-size:17px;margin:0 0 12px}
+label{display:block;font-size:14px;color:var(--muted);margin:10px 0 4px}
+input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+button.primary,button.plain{padding:10px 16px;border-radius:8px;font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5;cursor:not-allowed}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.msg{margin-top:10px;font-size:14px}
+.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+#log{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:50vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:12px}
+#log div{white-space:pre-wrap;word-break:break-word;padding-left:11ch;text-indent:-11ch}
+#log .phase{font-weight:700;margin-top:8px;padding-left:0;text-indent:0}
+#log .t-OK,#log .t-DONE{color:var(--ok)}#log .t-WARNING{color:var(--warn)}#log .t-ERROR{color:var(--bad)}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-left:6px}
+.badge.on{color:var(--ok);border-color:var(--ok)}
+table{width:100%;border-collapse:collapse}
+td{padding:8px 4px;border-top:1px solid var(--line);vertical-align:middle}
+td.grow{width:100%}
+a{color:var(--accent)}
+.report{overflow-wrap:anywhere}
+.report h1{font-size:22px}.report h2{font-size:19px;margin-top:22px;border-bottom:1px solid var(--line);padding-bottom:4px}.report h3{font-size:16px;margin-top:18px}
+.report code{background:var(--code);padding:1px 5px;border-radius:4px}
+.report blockquote{margin:8px 0;padding:6px 12px;border-left:4px solid var(--warn);background:var(--code)}
+.report ul,.report ol{padding-left:22px}
+.hidden{display:none}
+.muted{color:var(--muted);font-size:14px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes s{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>UVT Fact Checker <small id="ver"></small></h1>
+  <nav role="tablist">
+    <button role="tab" data-tab="check" aria-selected="true">Check</button>
+    <button role="tab" data-tab="reports" aria-selected="false">Reports</button>
+    <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+  </nav>
+</header>
+<main>
+  <div id="fatal" class="card hidden"></div>
+
+  <section id="tab-check">
+    <div class="card">
+      <h2>Check a video</h2>
+      <label for="source">Video link or file path on this device</label>
+      <input type="text" id="source" placeholder="https://..." autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label for="file">...or choose a video file to upload</label>
+      <input type="file" id="file" accept="video/*,audio/*">
+      <div class="row">
+        <div><label for="provider">AI provider</label><select id="provider"></select></div>
+        <div><label for="research">Evidence source</label><select id="research"></select></div>
+        <div><label for="whisper">Speech model</label><select id="whisper"></select></div>
+      </div>
+      <div class="actions">
+        <button class="primary" id="start">Start</button>
+        <span id="running" class="muted hidden"><span class="spin"></span>Working... you can leave this page open.</span>
+      </div>
+      <div id="checkmsg" class="msg"></div>
+      <div id="log" class="hidden" aria-live="polite"></div>
+      <div id="result" class="actions hidden"></div>
+    </div>
+  </section>
+
+  <section id="tab-reports" class="hidden">
+    <div class="card" id="reportlist">
+      <h2>Saved reports</h2>
+      <p class="muted" id="outdir"></p>
+      <table id="reports"></table>
+    </div>
+    <div class="card hidden" id="viewer">
+      <div class="actions" style="margin-top:0">
+        <button class="plain" id="back">Back to list</button>
+        <button class="plain" id="download">Download .md</button>
+        <button class="plain" id="copydebunk">Copy shareable debunk</button>
+      </div>
+      <div class="report" id="reportbody"></div>
+    </div>
+  </section>
+
+  <section id="tab-settings" class="hidden">
+    <div class="card">
+      <h2>Defaults</h2>
+      <div class="row">
+        <div><label for="s-default_provider">Default provider</label><select id="s-default_provider"></select></div>
+        <div><label for="s-quality">Model quality</label><select id="s-quality"></select></div>
+        <div><label for="s-whisper_model">Speech model</label><select id="s-whisper_model"></select></div>
+        <div><label for="s-research_mode">Evidence source</label><select id="s-research_mode"></select></div>
+        <div><label for="s-max_claims">Claims to research (1-25)</label><input type="number" id="s-max_claims" min="1" max="25"></div>
+        <div><label for="s-language">Spoken language (blank = detect)</label><input type="text" id="s-language" placeholder="en"></div>
+      </div>
+      <label for="s-searxng_url">SearXNG address (blank = not used)</label>
+      <input type="text" id="s-searxng_url" placeholder="https://search.example.lan">
+      <div class="row">
+        <div><label for="s-local_base_url">Local model server (OpenAI-compatible)</label><input type="text" id="s-local_base_url"></div>
+        <div><label for="s-models.local">Local model name (blank = first listed)</label><input type="text" id="s-models.local"></div>
+      </div>
+      <label for="s-export_dir">Copy reports to (auto, blank = off, or a folder)</label>
+      <input type="text" id="s-export_dir">
+      <label><input type="checkbox" id="s-fetch_pages"> Read the top result pages, not only search snippets</label>
+      <div class="actions"><button class="primary" id="savesettings">Save settings</button></div>
+      <div id="setmsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2>API keys</h2>
+      <p class="muted">Keys are stored encrypted on this device and are never shown again. Leave the box empty and press Save to remove a key.</p>
+      <table id="keys"></table>
+      <div id="keymsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2>Server</h2>
+      <div class="actions" style="margin-top:0"><button class="plain" id="stop">Stop the web interface</button></div>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+(function () {
+  var token = "";
+  var m = location.hash.match(/t=([\w-]+)/);
+  try {
+    if (m) { token = m[1]; sessionStorage.setItem("uvt-token", token); history.replaceState(null, "", location.pathname); }
+    else { token = sessionStorage.getItem("uvt-token") || ""; }
+  } catch (e) { if (m) { token = m[1]; } }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = null, logNext = 0, pollTimer = null, currentJob = 0, currentReport = null;
+
+  function api(path, method, body, raw) {
+    var opts = { method: method || "GET", headers: { "X-UVT-Token": token } };
+    if (raw) { opts.body = raw.body; opts.headers["X-Filename"] = encodeURIComponent(raw.name); }
+    else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) { throw new Error(data.error || ("Request failed (" + r.status + ")")); }
+        return data;
+      });
+    });
+  }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function setMsg(el, text, kind) { el.textContent = text || ""; el.className = "msg " + (kind || ""); }
+  function fill(select, options, value) {
+    select.innerHTML = "";
+    options.forEach(function (o) { var e = document.createElement("option"); e.value = o[0]; e.textContent = o[1]; select.appendChild(e); });
+    if (value !== undefined && value !== null) { select.value = value; }
+  }
+
+  // --- minimal, safe Markdown renderer: everything is escaped first -----------------
+  function inline(s) {
+    s = esc(s);
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, function (_, text, url) {
+      return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + text + "</a>";
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
+    s = s.replace(/(^|[\s(,])(https?:\/\/[^\s<)]+)/g, function (_, pre, url) {
+      return pre + '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + url + "</a>";
+    });
+    return s.replace(/\\([\[\]|])/g, "$1");
+  }
+  function render(md) {
+    var out = [], lines = md.split("\n"), list = [], para = [];
+    function closeLists(depth) { while (list.length > depth) { out.push("</" + list.pop() + ">"); } }
+    function flush() { if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } }
+    lines.forEach(function (line) {
+      var h = line.match(/^(#{1,4})\s+(.*)$/), li = line.match(/^(\s*)(-|\d+\.)\s+(.*)$/);
+      if (h) { flush(); closeLists(0); out.push("<h" + h[1].length + ">" + inline(h[2]) + "</h" + h[1].length + ">"); }
+      else if (/^---+\s*$/.test(line)) { flush(); closeLists(0); out.push("<hr>"); }
+      else if (/^>\s?/.test(line)) { flush(); closeLists(0); out.push("<blockquote>" + inline(line.replace(/^>\s?/, "")) + "</blockquote>"); }
+      else if (li) {
+        flush();
+        var depth = Math.floor(li[1].length / 2) + 1, tag = li[2] === "-" ? "ul" : "ol";
+        closeLists(depth);
+        while (list.length < depth) { out.push("<" + tag + ">"); list.push(tag); }
+        out.push("<li>" + inline(li[3]) + "</li>");
+      }
+      else if (!line.trim()) { flush(); closeLists(0); }
+      else { closeLists(0); para.push(line.trim()); }
+    });
+    flush(); closeLists(0);
+    return out.join("\n");
+  }
+
+  // --- tabs ---------------------------------------------------------------------------
+  function showTab(name) {
+    ["check", "reports", "settings"].forEach(function (t) {
+      $("tab-" + t).classList.toggle("hidden", t !== name);
+      document.querySelector('nav button[data-tab="' + t + '"]').setAttribute("aria-selected", t === name ? "true" : "false");
+    });
+    if (name === "reports") { loadReports(); }
+  }
+  document.querySelectorAll("nav button").forEach(function (b) { b.addEventListener("click", function () { showTab(b.dataset.tab); }); });
+
+  // --- state --------------------------------------------------------------------------
+  function loadState() {
+    return api("/api/state").then(function (s) {
+      state = s;
+      $("ver").textContent = "v" + s.version + " - " + s.platform;
+      $("outdir").textContent = "Stored in " + s.output_dir;
+      var provs = s.providers.map(function (p) {
+        return [p.id, p.label + (p.needs_key && !p.has_key ? " (no key saved)" : "") + (p.web_search ? " - web search" : "")];
+      });
+      provs.push(["none", "Skip fact-check (transcript only)"]);
+      fill($("provider"), provs, s.settings.default_provider || "none");
+      fill($("s-default_provider"), [["", "Ask every time"]].concat(provs), s.settings.default_provider || "");
+      var pick = function (list) { return list.map(function (v) { return [v, v]; }); };
+      fill($("research"), pick(s.choices.research_mode), s.settings.research_mode);
+      fill($("whisper"), pick(s.choices.whisper_model), s.settings.whisper_model);
+      fill($("s-quality"), pick(s.choices.quality), s.settings.quality);
+      fill($("s-whisper_model"), pick(s.choices.whisper_model), s.settings.whisper_model);
+      fill($("s-research_mode"), pick(s.choices.research_mode), s.settings.research_mode);
+      ["max_claims", "language", "searxng_url", "local_base_url", "models.local", "export_dir"].forEach(function (k) { $("s-" + k).value = s.settings[k] === undefined ? "" : s.settings[k]; });
+      $("s-fetch_pages").checked = !!s.settings.fetch_pages;
+      renderKeys();
+    });
+  }
+  function renderKeys() {
+    var rows = state.providers.filter(function (p) { return p.needs_key; }).concat(state.services), table = $("keys");
+    table.innerHTML = "";
+    if (state.keys_locked) { setMsg($("keymsg"), "The key store is locked or unreadable. Fix it with 'uvt --keys' in a terminal.", "bad"); }
+    rows.forEach(function (k) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = "<td>" + esc(k.label) + '<span class="badge ' + (k.has_key ? "on" : "") + '">' + (k.has_key ? "saved" : "none") + "</span></td>" +
+        '<td class="grow"><input type="password" autocomplete="off" placeholder="paste new key"></td><td><button class="plain">Save</button></td>';
+      tr.querySelector("button").addEventListener("click", function () {
+        var value = tr.querySelector("input").value;
+        if (!value && !confirm("Remove the saved key for " + k.label + "?")) { return; }
+        api("/api/keys", "POST", { name: k.id, value: value }).then(function () { setMsg($("keymsg"), "Saved.", "ok"); return loadState(); })
+          .catch(function (e) { setMsg($("keymsg"), e.message, "bad"); });
+      });
+      table.appendChild(tr);
+    });
+  }
+
+  // --- jobs ---------------------------------------------------------------------------
+  function appendLog(entries) {
+    var box = $("log");
+    entries.forEach(function (e) {
+      var div = document.createElement("div");
+      if (e[0] === "PHASE") { div.className = "phase"; div.textContent = "--- " + e[1] + " ---"; }
+      else { div.className = "t-" + e[0]; div.textContent = ("[" + e[0] + "]          ").slice(0, 11) + e[1]; }
+      box.appendChild(div);
+    });
+    if (entries.length) { box.scrollTop = box.scrollHeight; }
+  }
+  function setRunning(on) { $("start").disabled = on; $("running").classList.toggle("hidden", !on); }
+  function poll() {
+    api("/api/job?since=" + logNext).then(function (j) {
+      if (j.id !== currentJob) { currentJob = j.id; logNext = 0; $("log").innerHTML = ""; return poll(); }
+      if (j.id && (j.log.length || j.status !== "idle")) { $("log").classList.remove("hidden"); }
+      appendLog(j.log); logNext = j.next;
+      if (j.status === "running") { setRunning(true); pollTimer = setTimeout(poll, 1000); return; }
+      setRunning(false);
+      if (j.result) {
+        var good = j.result.exit_code === 0;
+        setMsg($("checkmsg"), j.result.message, good ? "ok" : "bad");
+        var box = $("result"); box.innerHTML = ""; box.classList.remove("hidden");
+        if (j.result.report) {
+          var b = document.createElement("button"); b.className = "primary"; b.textContent = "Open report";
+          b.addEventListener("click", function () { showTab("reports"); openReport(j.result.report); });
+          box.appendChild(b);
+        }
+      }
+    }).catch(function (e) { setRunning(false); setMsg($("checkmsg"), e.message, "bad"); });
+  }
+  $("start").addEventListener("click", function () {
+    var file = $("file").files[0], source = $("source").value.trim();
+    if (!file && !source) { setMsg($("checkmsg"), "Enter a video link or choose a file.", "bad"); return; }
+    setMsg($("checkmsg"), file ? "Uploading the file..." : "", ""); $("result").classList.add("hidden"); setRunning(true);
+    var ready = file ? api("/api/upload", "POST", undefined, { body: file, name: file.name }).then(function (r) { return r.path; }) : Promise.resolve(source);
+    ready.then(function (src) {
+      return api("/api/jobs", "POST", { source: src, provider: $("provider").value, research_mode: $("research").value, whisper_model: $("whisper").value });
+    }).then(function (r) {
+      setMsg($("checkmsg"), "", ""); currentJob = r.job; logNext = 0; $("log").innerHTML = ""; $("log").classList.remove("hidden"); $("file").value = ""; poll();
+    }).catch(function (e) { setRunning(false); setMsg($("checkmsg"), e.message, "bad"); });
+  });
+
+  // --- reports ------------------------------------------------------------------------
+  function loadReports() {
+    $("viewer").classList.add("hidden"); $("reportlist").classList.remove("hidden");
+    api("/api/reports").then(function (r) {
+      var table = $("reports"); table.innerHTML = "";
+      if (!r.reports.length) { table.innerHTML = '<tr><td class="muted">No reports yet.</td></tr>'; return; }
+      r.reports.forEach(function (rep) {
+        var tr = document.createElement("tr");
+        tr.innerHTML = '<td class="grow"><a href="#"></a><div class="muted"></div></td><td><button class="plain">Delete</button></td>';
+        tr.querySelector("a").textContent = rep.name;
+        tr.querySelector(".muted").textContent = new Date(rep.modified * 1000).toLocaleString() + " - " + Math.max(1, Math.round(rep.size / 1024)) + " KB";
+        tr.querySelector("a").addEventListener("click", function (ev) { ev.preventDefault(); openReport(rep.name); });
+        tr.querySelector("button").addEventListener("click", function () {
+          if (confirm("Delete " + rep.name + "?")) { api("/api/report/delete", "POST", { name: rep.name }).then(loadReports); }
+        });
+        table.appendChild(tr);
+      });
+    }).catch(function (e) { $("reports").innerHTML = '<tr><td class="msg bad">' + esc(e.message) + "</td></tr>"; });
+  }
+  function openReport(name) {
+    api("/api/report?name=" + encodeURIComponent(name)).then(function (r) {
+      currentReport = r;
+      $("reportbody").innerHTML = render(r.markdown);
+      $("reportlist").classList.add("hidden"); $("viewer").classList.remove("hidden"); window.scrollTo(0, 0);
+    }).catch(function (e) { alert(e.message); });
+  }
+  $("back").addEventListener("click", loadReports);
+  $("download").addEventListener("click", function () {
+    if (!currentReport) { return; }
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([currentReport.markdown], { type: "text/markdown" }));
+    a.download = currentReport.name; document.body.appendChild(a); a.click(); a.remove();
+  });
+  $("copydebunk").addEventListener("click", function () {
+    if (!currentReport) { return; }
+    var part = currentReport.markdown.split(/^## 1\. Shareable Debunk\s*$/m)[1];
+    var text = part ? part.split(/^## /m)[0].trim().replace(/\*\*/g, "") : "";
+    if (!text) { alert("This report has no shareable debunk section."); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { $("copydebunk").textContent = "Copied"; setTimeout(function () { $("copydebunk").textContent = "Copy shareable debunk"; }, 1500); })
+      .catch(function () { window.prompt("Copy the text below:", text); });
+  });
+
+  // --- settings -----------------------------------------------------------------------
+  $("savesettings").addEventListener("click", function () {
+    var body = { fetch_pages: $("s-fetch_pages").checked };
+    ["default_provider", "quality", "whisper_model", "research_mode", "max_claims", "language", "searxng_url", "local_base_url", "models.local", "export_dir"].forEach(function (k) { body[k] = $("s-" + k).value; });
+    api("/api/settings", "POST", body).then(function () { setMsg($("setmsg"), "Settings saved.", "ok"); return loadState(); })
+      .catch(function (e) { setMsg($("setmsg"), e.message, "bad"); });
+  });
+  $("stop").addEventListener("click", function () {
+    if (!confirm("Stop the web interface?")) { return; }
+    api("/api/shutdown", "POST", {}).then(function () { document.querySelector("main").innerHTML = '<div class="card">The web interface has stopped. You can close this tab.</div>'; });
+  });
+
+  // --- start --------------------------------------------------------------------------
+  loadState().then(poll).catch(function (e) {
+    var box = $("fatal"); box.classList.remove("hidden"); box.textContent = e.message;
+    ["check", "reports", "settings"].forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
+  });
+}());
+</script>
+</body>
+</html>

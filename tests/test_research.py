@@ -1,0 +1,285 @@
+# ==============================================================================
+#  Script Name      : test_research.py
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Tests for research.py, websearch.py and factcheck.py:
+#                     full-transcript coverage, claim de-duplication, verdict
+#                     validation, every evidence source, fallbacks, and the
+#                     guarantee that reports only contain retrieved URLs.
+#  Requirements     : Python 3.9+
+#  Associated Files : src/uvt/research.py, src/uvt/websearch.py,
+#                     src/uvt/factcheck.py, tests/mock_services.py
+# ==============================================================================
+"""Tests for the research engine and its evidence sources."""
+
+import re
+import unittest
+
+import helpers
+import mock_services
+from uvt import factcheck, net, providers, report, research, websearch
+
+
+class PureFunctionTests(unittest.TestCase):
+    def test_parse_json_block_variants(self):
+        self.assertEqual(research.parse_json_block('{"a": 1}'), {"a": 1})
+        self.assertEqual(research.parse_json_block('```json\n{"a": 1}\n```'), {"a": 1})
+        self.assertEqual(research.parse_json_block('Sure! {"a": {"b": "x } y"}} hope it helps'), {"a": {"b": "x } y"}})
+        self.assertEqual(research.parse_json_block('{broken} then {"ok": true}'), {"ok": True})
+        for bad in ("", None, "no json here", "[1, 2]", '{"unterminated": '):
+            self.assertIsNone(research.parse_json_block(bad), bad)
+
+    def test_chunking_keeps_every_word(self):
+        text = " ".join("Sentence number %d ends here." % n for n in range(2000))
+        chunks = research.chunk_text(text, 1000)
+        self.assertGreater(len(chunks), 10)
+        self.assertTrue(all(len(chunk) <= 1000 for chunk in chunks))
+        self.assertEqual(" ".join(chunks).split(), text.split())            # nothing lost, nothing reordered
+        self.assertIn("Sentence number 1999 ends here.", chunks[-1])      # the end of a long video is covered
+
+    def test_chunking_handles_run_on_text_and_empty(self):
+        self.assertEqual(research.chunk_text(""), [])
+        run_on = "word " * 5000
+        chunks = research.chunk_text(run_on, 700)
+        self.assertTrue(all(len(chunk) <= 700 for chunk in chunks))
+        self.assertEqual("".join(chunks).replace(" ", ""), run_on.replace(" ", ""))
+
+    def test_dedupe_keeps_highest_importance(self):
+        claims = [research.normalise_claim(c) for c in mock_services.CLAIMS["claims"]]
+        kept = research.dedupe_claims([c for c in claims if c])
+        self.assertEqual(len(kept), 3)
+        self.assertEqual(kept[0]["importance"], 5)
+
+    def test_normalise_claim_rejects_junk(self):
+        for bad in (None, "text", {}, {"claim": "short"}):
+            self.assertIsNone(research.normalise_claim(bad))
+        claim = research.normalise_claim({"claim": "A long enough claim.", "importance": "99", "queries": "one query"})
+        self.assertEqual((claim["importance"], claim["queries"], claim["verifiable"]), (5, ["one query"], True))
+
+    def test_verdict_validation(self):
+        verdict = research.normalise_verdict({"verdict": "definitely wrong", "confidence": "certain"}, "searxng", 2)
+        self.assertEqual((verdict["verdict"], verdict["confidence"]), ("UNVERIFIABLE", "Low"))
+        verdict = research.normalise_verdict(mock_services.VERDICT, "searxng", 2)
+        self.assertEqual(verdict["evidence"][0]["sources"], [1])            # citation [99] does not exist and is dropped
+        self.assertEqual(research.normalise_verdict(mock_services.VERDICT, "searxng", 0)["confidence"], "Low")
+        self.assertEqual(research.normalise_verdict(mock_services.VERDICT, "none", 0)["confidence"], "Medium")
+        self.assertEqual(research.normalise_verdict(None, "native", 3)["verdict"], "UNVERIFIABLE")
+
+    def test_source_tiers_and_ranking(self):
+        tiers = {"https://www.sec.gov/x": "official", "https://pubmed.ncbi.nlm.nih.gov/1": "academic", "https://www.snopes.com/x": "fact-check",
+                 "https://www.reuters.com/x": "news", "https://en.wikipedia.org/wiki/X": "reference", "https://blog.example.com/x": "other",
+                 "https://www.facebook.com/x": "social", "https://www.ox.ac.uk/x": "academic", "https://www.health.gov.au/x": "official"}
+        for url, tier in tiers.items():
+            self.assertEqual(websearch.source_tier(url), tier, url)
+        ranked = websearch.rank_results([{"url": u} for u in ("https://www.facebook.com/x", "https://blog.example.com/x", "https://www.sec.gov/x")])
+        self.assertEqual([r["url"] for r in ranked][0], "https://www.sec.gov/x")
+        self.assertEqual([r["url"] for r in ranked][-1], "https://www.facebook.com/x")
+
+    def test_private_hosts_are_not_fetched(self):
+        for url in ("http://127.0.0.1:1/x", "http://localhost/x", "http://192.168.1.1/admin", "http://169.254.169.254/latest", "file:///etc/passwd"):
+            self.assertEqual(websearch.fetch_page_text(url), "", url)
+
+    def test_html_to_text_drops_scripts_and_chrome(self):
+        page = "<html><script>alert(1)</script><nav>" + "menu " * 20 + "</nav><p>" + "Real paragraph text. " * 5 + "</p></html>"
+        text = websearch.html_to_text(page)
+        self.assertIn("Real paragraph text.", text)
+        self.assertNotIn("alert", text)
+        self.assertNotIn("menu", text)
+
+    def test_relevant_excerpt_prefers_matching_paragraphs(self):
+        page = "Gardening tips for the spring season are popular this year.\nStephane Bancel became Moderna CEO in 2011, records show."
+        self.assertIn("Bancel", websearch.relevant_excerpt(page, "Fauci was the first CEO of Moderna"))
+        self.assertNotIn("Gardening", websearch.relevant_excerpt(page, "Fauci was the first CEO of Moderna"))
+
+
+class EngineCase(helpers.IsolatedCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server, cls.state = mock_services.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        super().setUp()
+        self.state.script.clear()
+        del self.state.requests[:]
+
+    def engine(self, provider_id="gemini", keys=None, **overrides):
+        settings = helpers.make_settings(self.state, **overrides)
+        keystore = helpers.DictKeystore(**(keys or {}))
+        provider = providers.BY_ID[provider_id](api_key="k", settings=settings)
+        return research.ResearchEngine(provider, settings, keystore), provider
+
+
+class BackendTests(EngineCase):
+    def test_each_search_backend(self):
+        settings = helpers.make_settings(self.state, searxng_url="http://unused")
+        keystore = helpers.DictKeystore(brave="b", tavily="t")
+        rows = websearch.search("searxng", "moderna ceo", settings, keystore)
+        self.assertEqual(rows[0]["url"], "https://www.sec.gov/moderna-10k")          # official source ranked first
+        self.assertEqual(rows[-1]["url"], "https://www.reddit.com/r/x/1")           # social ranked last
+        self.assertEqual(websearch.search("brave", "q", settings, keystore)[0]["snippet"], "Moderna was founded in 2010.")
+        self.assertEqual({k.lower(): v for k, v in self.state.calls("/brave/")[-1][2].items()}.get("x-subscription-token"), "b")
+        self.assertEqual(websearch.search("tavily", "q", settings, keystore)[0]["date"], "2023-05-05")
+        ddg = websearch.search("duckduckgo", "q", settings, keystore)
+        self.assertEqual(len(ddg), 1)                                                 # the advert link is dropped
+        self.assertEqual(ddg[0]["title"], "DDG result")
+        self.assertTrue(ddg[0]["url"].startswith("http://127.0.0.1"))
+
+    def test_available_backends_order(self):
+        self.assertEqual(websearch.available_backends({}, helpers.DictKeystore()), ["duckduckgo"])
+        self.assertEqual(websearch.available_backends({"searxng_url": "http://s"}, helpers.DictKeystore(tavily="t")),
+                         ["searxng", "tavily", "duckduckgo"])
+
+    def test_factcheck_client(self):
+        reviews = factcheck.search_claims("Fauci Moderna CEO", "gkey", base_url=self.state.url("factcheck"))
+        self.assertEqual(reviews[0]["rating"], "False")
+        self.assertEqual(reviews[0]["publisher"], "Example Check")
+        method, path, headers, _ = self.state.calls("/factcheck/")[-1]
+        self.assertNotIn("gkey", path)                                               # key travels in a header
+        self.assertIn("query=Fauci", path)
+
+
+class EngineTests(EngineCase):
+    def test_mode_selection(self):
+        self.assertEqual(self.engine("gemini")[0].mode, "native")
+        self.assertEqual(self.engine("deepseek")[0].mode, "duckduckgo")
+        self.assertEqual(self.engine("deepseek", searxng_url="http://s")[0].mode, "searxng")
+        engine, _ = self.engine("deepseek", research_mode="native")
+        self.assertEqual(engine.mode, "duckduckgo")
+        self.assertIn("no built-in web search", engine.warnings[0])
+        engine, _ = self.engine("gemini", research_mode="brave")
+        self.assertEqual(engine.mode, "duckduckgo")
+        self.assertIn("not configured", engine.warnings[0])
+        self.assertEqual(self.engine("gemini", research_mode="none")[0].mode, "none")
+
+    def test_whole_transcript_is_read(self):
+        engine, _ = self.engine("gemini", research_mode="none")
+        long_text = " ".join("Filler sentence %d goes here." % n for n in range(1500)) + " The final claim is at the very end."
+        engine.extract_claims(long_text)
+        sent = " ".join(call[3]["contents"][0]["parts"][0]["text"] for call in self.state.calls(":generateContent"))
+        self.assertIn("The final claim is at the very end.", sent)
+        self.assertIn("Filler sentence 0 goes here.", sent)
+        self.assertGreater(len(self.state.calls(":generateContent")), 3)
+
+    def test_native_mode_end_to_end(self):
+        engine, provider = self.engine("gemini", keys={"google_factcheck": "g"})
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(result["mode"], "native")
+        self.assertTrue(result["grounded"])
+        self.assertEqual([c["id"] for c in result["claims"]], [1, 2])                # duplicate merged, opinion skipped
+        self.assertEqual(result["skipped_claims"], 1)
+        first = result["claims"][0]
+        self.assertEqual((first["verdict"], first["confidence"]), ("FALSE", "High"))
+        urls = [s["url"] for s in first["sources"]]
+        self.assertIn("https://www.factcheck.org/2024/moderna-fauci/", urls)
+        self.assertIn("https://vertexaisearch.cloud.google.com/redirect/abc", urls)
+        self.assertEqual(result["synthesis"]["overall_verdict"], "Mostly False")
+        self.assertEqual(result["synthesis"]["rhetoric"][0]["technique"], "Guilt by association")
+        self.assertEqual(provider.models_used, ["models/gemini-3.10-flash"])
+
+    def test_external_modes_only_cite_retrieved_sources(self):
+        cases = (("searxng", {}, {"searxng_url": "http://configured"}), ("brave", {"brave": "b"}, {}),
+                 ("tavily", {"tavily": "t"}, {}), ("duckduckgo", {}, {}))
+        for mode, keys, extra in cases:
+            with self.subTest(mode=mode):
+                engine, _ = self.engine("deepseek", keys=keys, research_mode=mode, **extra)
+                result = engine.run(helpers.TRANSCRIPT)
+                self.assertEqual(result["mode"], mode)
+                claim = result["claims"][0]
+                self.assertTrue(claim["sources"])
+                self.assertEqual(claim["evidence"][0]["sources"], [1])
+                prompt = [c[3]["messages"][1]["content"] for c in self.state.calls("/deepseek/chat/completions")
+                          if "judging ONE claim" in c[3]["messages"][0]["content"]][-1]
+                self.assertIn("<evidence>", prompt)
+                self.assertIn("[1] ", prompt)
+                meta = {"date": "d", "source": {"kind": "url", "input": "https://example.org/v"}, "audit": {}, "status": "complete"}
+                text = report.build_report(meta, result, helpers.TRANSCRIPT, [])
+                allowed = {s["url"] for c in result["claims"] for s in c["sources"]} | {"https://example.org/v"}
+                found = set(re.findall(r"https?://[^\s)>\]]+", text))
+                self.assertTrue(found <= allowed, found - allowed)                    # no invented links can appear
+
+    def test_pages_are_read_for_excerpts(self):
+        engine, _ = self.engine("deepseek", research_mode="searxng", searxng_url="http://configured")
+        engine.run(helpers.TRANSCRIPT)
+        prompt = [c[3]["messages"][1]["content"] for c in self.state.calls("/deepseek/chat/completions")
+                  if "judging ONE claim" in c[3]["messages"][0]["content"]][0]
+        self.assertIn("Stephane Bancel became chief executive", prompt)
+        self.assertNotIn("gardening", prompt)
+
+    def test_none_mode_is_flagged_ungrounded(self):
+        engine, _ = self.engine("deepseek", research_mode="none")
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertFalse(result["grounded"])
+        self.assertEqual(result["claims"][0]["confidence"], "Medium")
+        self.assertEqual(result["claims"][0]["sources"], [])
+        self.assertEqual(self.state.calls("/ddg/"), [])
+
+    def test_native_search_failure_falls_back_to_own_retrieval(self):
+        engine, _ = self.engine("anthropic")
+        original = engine.provider.generate
+
+        def flaky(system, user, web_search=False, **kwargs):
+            if web_search:
+                raise providers.AllModelsFailed("web search not enabled", last_error=net.ApiError(net.BAD_REQUEST, "HTTP 400 web search is not enabled", 400))
+            return original(system, user, web_search=web_search, **kwargs)
+
+        engine.provider.generate = flaky
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(result["mode"], "duckduckgo")
+        self.assertTrue(any("switching to" in w for w in result["warnings"]))
+        self.assertTrue(result["claims"][0]["sources"])
+
+    def test_search_backend_failure_tries_next_backend(self):
+        engine, _ = self.engine("deepseek", research_mode="searxng", searxng_url="http://configured")
+        self.state.script["searxng"] = ["500", "500", "500", "500"]
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertTrue(result["claims"][0]["sources"])
+        self.assertTrue(any("search failed" in w for w in result["warnings"]))
+
+    def test_factcheck_failure_does_not_stop_analysis(self):
+        # v1 aborted the whole analysis when Google Fact Check answered 403.
+        engine, _ = self.engine("gemini", keys={"google_factcheck": "bad"})
+        self.state.script["factcheck"] = ["403"]
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(len(result["claims"]), 2)
+        self.assertEqual(len(self.state.calls("/factcheck/")), 1)                    # a rejected key is not retried per claim
+        self.assertTrue(any("Fact Check lookup failed" in w for w in result["warnings"]))
+
+    def test_one_failed_claim_does_not_sink_the_report(self):
+        engine, provider = self.engine("deepseek", research_mode="none")
+        calls = {"n": 0}
+        original = provider.generate
+
+        def flaky(system, user, **kwargs):
+            if "judging ONE claim" in system:
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise providers.AllModelsFailed("down", last_error=net.ApiError(net.SERVER, "HTTP 503", 503))
+            return original(system, user, **kwargs)
+
+        provider.generate = flaky
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertTrue(result["claims"][0].get("error"))
+        self.assertEqual(result["claims"][0]["verdict"], "UNVERIFIABLE")
+        self.assertEqual(result["claims"][1]["verdict"], "FALSE")
+
+    def test_safety_block_propagates(self):
+        engine, _ = self.engine("gemini", research_mode="none")
+        self.state.script["gemini"] = ["block"]
+        with self.assertRaises(net.ApiError) as caught:
+            engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(caught.exception.kind, net.BLOCKED)
+
+    def test_max_claims_limit(self):
+        engine, _ = self.engine("deepseek", research_mode="none", max_claims=1)
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(len(result["claims"]), 1)
+        self.assertEqual(result["skipped_claims"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

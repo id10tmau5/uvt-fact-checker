@@ -1,0 +1,203 @@
+﻿# ==============================================================================
+#  Script Name      : install.ps1
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Installs UVT Fact Checker on Windows. Creates a private
+#                     Python virtual environment, installs the Python packages
+#                     UVT needs, copies the single-file app and runs
+#                     'uvt --install' to create the uvt command. Adds the
+#                     command folder to the user PATH. Never needs admin rights.
+#  Requirements     : Windows 10/11, Windows PowerShell 5.1+, Python 3.9+
+#  Associated Files : dist\uvt.pyz (built on demand by scripts\build.py),
+#                     %LOCALAPPDATA%\UVT\ (install location), README.md
+# ==============================================================================
+[CmdletBinding()]
+param(
+    [switch]$Yes,
+    [switch]$DryRun,
+    [switch]$SkipDeps,
+    [switch]$Help
+)
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$InstallDir = Join-Path $env:LOCALAPPDATA 'UVT'
+if ($env:UVT_INSTALL_DIR) { $InstallDir = $env:UVT_INSTALL_DIR }
+
+# Print a tagged status line.
+function Write-Status {
+    param([string]$Tag, [string]$Message)
+    Write-Host ("[{0}] {1}" -f $Tag, $Message)
+}
+
+# Show usage.
+function Show-Usage {
+    Write-Host @"
+Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Yes] [-DryRun] [-SkipDeps]
+
+  -Yes       Do not ask before installing packages.
+  -DryRun    Show what would be done; change nothing.
+  -SkipDeps  Install UVT itself but no dependencies (for re-installs).
+
+Installs to: $InstallDir  (override with the UVT_INSTALL_DIR environment variable)
+After installing, open a new terminal and run:  uvt --doctor
+Exit codes: 0 success, 1 error, 2 cancelled by the user.
+"@
+}
+
+# Ask a yes/no question; -Yes and -DryRun answer yes.
+function Confirm-Step {
+    param([string]$Question)
+    if ($Yes -or $DryRun) { return $true }
+    $answer = Read-Host ("{0} [Y/n]" -f $Question)
+    return ([string]::IsNullOrWhiteSpace($answer) -or $answer -match '^[Yy]')
+}
+
+# Run a native command (or only print it in dry-run mode) and fail on a non-zero exit code.
+function Invoke-Step {
+    param([string]$Exe, [string[]]$Arguments)
+    if ($DryRun) {
+        Write-Status 'DRY-RUN' ("{0} {1}" -f $Exe, ($Arguments -join ' '))
+        return
+    }
+    # Native tools write progress to stderr; that must not abort the script.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Exe @Arguments 2>&1 | Out-Host
+        $code = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previous
+    }
+    if ($code -ne 0) {
+        throw ("Command failed with exit code {0}: {1} {2}" -f $code, $Exe, ($Arguments -join ' '))
+    }
+}
+
+# Find a Python 3.9+ interpreter and return its full path.
+function Find-Python {
+    $candidates = @(
+        @{ Exe = 'py'; Args = @('-3') },
+        @{ Exe = 'python'; Args = @() },
+        @{ Exe = 'python3'; Args = @() }
+    )
+    foreach ($candidate in $candidates) {
+        if (-not (Get-Command $candidate.Exe -ErrorAction SilentlyContinue)) { continue }
+        $probe = $candidate.Args + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 9) else "")')
+        $previous = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { $found = (& $candidate.Exe @probe 2>$null | Select-Object -First 1) }
+        finally { $ErrorActionPreference = $previous }
+        if ($found -and (Test-Path -LiteralPath $found)) { return [string]$found }
+    }
+    throw 'Python 3.9 or newer was not found. Install it with:  winget install --id Python.Python.3.13 -e'
+}
+
+# Build dist\uvt.pyz when it does not exist yet and return its path.
+function Get-Archive {
+    param([string]$Python)
+    $archive = Join-Path $ScriptDir 'dist\uvt.pyz'
+    if (-not (Test-Path -LiteralPath $archive)) {
+        $builder = Join-Path $ScriptDir 'scripts\build.py'
+        if (-not (Test-Path -LiteralPath $builder)) {
+            throw 'dist\uvt.pyz is missing and scripts\build.py is not available to build it.'
+        }
+        Write-Status 'INFO' 'Building the single-file app...'
+        Invoke-Step -Exe $Python -Arguments @($builder, 'build')
+    }
+    return $archive
+}
+
+# Create the private virtual environment and install the Python packages.
+function Install-Dependencies {
+    param([string]$Python)
+    $venv = Join-Path $InstallDir 'venv'
+    $venvPython = Join-Path $venv 'Scripts\python.exe'
+    if ($SkipDeps) {
+        Write-Status 'INFO' 'Skipping dependency installation (-SkipDeps).'
+    }
+    else {
+        Write-Status 'INFO' ("A private Python environment will be created at {0}" -f $venv)
+        Write-Status 'INFO' 'Packages: yt-dlp, openai-whisper (pulls in PyTorch, a download of 1-3 GB), cryptography'
+        if (-not (Confirm-Step 'Create the environment and install these packages now?')) {
+            Write-Status 'INFO' 'Cancelled.'
+            exit 2
+        }
+        if (-not (Test-Path -LiteralPath $venvPython)) {
+            Invoke-Step -Exe $Python -Arguments @('-m', 'venv', $venv)
+        }
+        Invoke-Step -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', 'pip')
+        Invoke-Step -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', 'yt-dlp', 'openai-whisper', 'cryptography')
+    }
+    if (Test-Path -LiteralPath $venvPython) { return $venvPython }
+    return $Python
+}
+
+# Copy the app into place and return the installed path.
+function Install-App {
+    param([string]$Archive)
+    $target = Join-Path $InstallDir 'uvt.pyz'
+    if ($DryRun) {
+        Write-Status 'DRY-RUN' ("copy {0} -> {1}" -f $Archive, $target)
+        return $target
+    }
+    New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+    Copy-Item -LiteralPath $Archive -Destination $target -Force
+    Write-Status 'OK' ("App installed: {0}" -f $target)
+    return $target
+}
+
+# Add the uvt command folder to the user's PATH (no admin rights needed).
+function Add-UserPath {
+    param([string]$Folder)
+    $current = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($null -eq $current) { $current = '' }
+    $parts = @($current -split ';' | Where-Object { $_ -ne '' })
+    if ($parts -contains $Folder) { return }
+    if ($DryRun) {
+        Write-Status 'DRY-RUN' ("add {0} to the user PATH" -f $Folder)
+        return
+    }
+    [Environment]::SetEnvironmentVariable('Path', (($parts + $Folder) -join ';'), 'User')
+    Write-Status 'OK' ("Added {0} to your PATH. Open a new terminal to use the 'uvt' command." -f $Folder)
+}
+
+# Tell the user about anything left to do by hand.
+function Write-Result {
+    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+        Write-Status 'WARNING' 'ffmpeg is not installed. Install it with:  winget install --id Gyan.FFmpeg -e'
+    }
+    if ($DryRun) {
+        Write-Status 'OK' 'Dry run finished. Nothing was changed.'
+    }
+    else {
+        Write-Status 'OK' 'Finished. Open a new terminal and check the installation with:  uvt --doctor'
+    }
+}
+
+function Invoke-Main {
+    if ($Help) { Show-Usage; return 0 }
+    $python = Find-Python
+    Write-Status 'INFO' ("Python: {0}" -f $python)
+    $archive = Get-Archive -Python $python
+    $runtime = Install-Dependencies -Python $python
+    $installed = Install-App -Archive $archive
+    $binDir = Join-Path $InstallDir 'bin'
+    $env:UVT_BIN_DIR = $binDir
+    Invoke-Step -Exe $runtime -Arguments @($installed, '--install')
+    Add-UserPath -Folder $binDir
+    Write-Result
+    return 0
+}
+
+try {
+    $exitCode = Invoke-Main
+    exit $exitCode
+}
+catch {
+    Write-Status 'ERROR' $_.Exception.Message
+    exit 1
+}

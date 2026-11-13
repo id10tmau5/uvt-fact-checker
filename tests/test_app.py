@@ -1,0 +1,475 @@
+# ==============================================================================
+#  Script Name      : test_app.py
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : End-to-end tests: the full pipeline and its exit codes
+#                     (pipeline.py), the command line (cli.py), the web
+#                     interface and its security checks (webui.py), system
+#                     integration (integrate.py) and project-wide conventions
+#                     (file headers, single version number).
+#  Requirements     : Python 3.9+, ffmpeg, bash
+#  Associated Files : src/uvt/pipeline.py, cli.py, webui.py, integrate.py
+# ==============================================================================
+"""End-to-end tests for the pipeline, CLI, web UI and installer integration."""
+
+import glob
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+import helpers
+import mock_services
+from uvt import __version__, cli, deps, env, integrate, pipeline, settings as settings_mod, webui
+
+
+def run_cli(args, home, stdin="", extra_env=None):
+    """Run 'python -m uvt' in a subprocess with an isolated home."""
+    environment = dict(os.environ, UVT_HOME=home, PYTHONPATH=helpers.SRC)
+    for key in ("UVT_CONFIG_DIR", "UVT_OUTPUT_DIR", "UVT_BIN_DIR"):
+        environment.pop(key, None)
+    environment.update(extra_env or {})
+    return subprocess.run([sys.executable, "-m", "uvt"] + args, input=stdin, capture_output=True, text=True, env=environment, timeout=120)
+
+
+class MockedCase(helpers.IsolatedCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server, cls.state = mock_services.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        super().setUp()
+        self.state.script.clear()
+        del self.state.requests[:]
+        self.cleanup_modules = helpers.install_fake_media_modules()
+        self.addCleanup(self.cleanup_modules)
+
+
+class PipelineTests(MockedCase):
+    def job(self, source="https://www.facebook.com/share/r/Ex4mpleR33l/", provider="gemini", keys=None, **overrides):
+        settings = helpers.make_settings(self.state, **overrides)
+        keystore = helpers.DictKeystore(**(keys if keys is not None else {provider: "k"}))
+        options = pipeline.JobOptions(source=source, provider_id=provider, whisper_model=settings["whisper_model"])
+        return pipeline.run_job(options, settings, keystore)
+
+    def test_full_success(self):
+        result = self.job()
+        self.assertEqual((result.exit_code, result.status), (pipeline.EXIT_OK, "complete"))
+        name = os.path.basename(result.report_path)
+        self.assertRegex(name, r"^UVT_\d{4}-\d\d-\d\d_\d{6}_Crazy-conspiracy-Moderna-Fauci\.md$")
+        text = helpers.read_text(result.report_path)
+        for expected in ("- **Input URL:** https://www.facebook.com/share/r/Ex4mpleR33l/", "- **Resolved/Canonical URL:** https://www.facebook.com/reel/1234567890",
+                         "- **Provider:** Google / Gemini", "- **Model:** gemini-3.10-flash", "- **Research Mode:** Provider web search",
+                         "- **Transcript Model:** Whisper base (language: en)", "## 1. Shareable Debunk", "**OVERALL VERDICT: Mostly False**",
+                         "## 3. Claim-by-Claim Findings", "- **Verdict:** FALSE", "## 6. Manipulation & Rhetoric Flags", "Guilt by association",
+                         "## 8. Research Sources", "## 9. Full Video Transcript", "**[0:00]** Guess who the first CEO of Moderna was?",
+                         "founder of Pergamon Press. Crazy world."):
+            self.assertIn(expected, text)
+        self.assertNotIn("fbcdn", text)                                             # no CDN links in the report
+        self.assertEqual(os.listdir(env.temp_root()), [])                           # the job's audio is cleaned up
+        self.assertIn("[DONE] UVT Complete", self.log_text())
+        for phase in ("Source", "Transcription", "Fact-check research", "Report"):
+            self.assertIn("[PHASE] " + phase, self.log_text())
+
+    def test_ai_failure_keeps_transcript_as_partial_success(self):
+        self.state.script["gemini"] = ["503"] * 40
+        result = self.job()
+        self.assertEqual((result.exit_code, result.status), (pipeline.EXIT_PARTIAL, "partial"))
+        text = helpers.read_text(result.report_path)
+        self.assertIn("**AI fact-check failed.**", text)
+        self.assertIn("- **Model:** none (no model produced content)", text)
+        self.assertIn("gemini-3.10-flash (HTTP 503 x3)", text)
+        self.assertIn("Crazy world.", text)
+        self.assertIn("UVT Partial Success", self.log_text())
+
+    def test_missing_key_is_partial_not_skipped_by_user(self):
+        result = self.job(keys={})
+        self.assertEqual(result.exit_code, pipeline.EXIT_PARTIAL)
+        text = helpers.read_text(result.report_path)
+        self.assertIn("No API key is saved for Google / Gemini", text)
+        self.assertNotIn("skipped", text.lower().split("## full video transcript")[0].replace("ai analysis skipped)", ""))
+
+    def test_bad_key_explains_itself(self):
+        self.state.script["gemini:models"] = ["401"]
+        result = self.job()
+        self.assertEqual(result.exit_code, pipeline.EXIT_PARTIAL)
+        self.assertIn("Check the API key", helpers.read_text(result.report_path))
+
+    def test_safety_block_is_reported_plainly(self):
+        self.state.script["gemini"] = ["block"]
+        result = self.job()
+        self.assertEqual(result.exit_code, pipeline.EXIT_PARTIAL)
+        text = helpers.read_text(result.report_path)
+        self.assertIn("does not switch models to get around a safety block", text)
+        self.assertEqual(len(self.state.calls(":generateContent")), 1)
+
+    def test_no_ai_is_transcript_only(self):
+        result = self.job(provider="none", keys={})
+        self.assertEqual((result.exit_code, result.status), (pipeline.EXIT_OK, "transcript-only"))
+        self.assertIn("AI analysis was skipped", helpers.read_text(result.report_path))
+        self.assertEqual(self.state.requests, [])
+
+    def test_source_failure_exit_code(self):
+        result = self.job(source="https://broken.example/video")
+        self.assertEqual(result.exit_code, pipeline.EXIT_SOURCE)
+        self.assertIn("uvt --update", result.message)
+        self.assertEqual(self.job(source="definitely not a source").exit_code, pipeline.EXIT_SOURCE)
+        self.assertEqual(os.listdir(env.temp_root()), [])
+
+    def test_transcription_failure_exit_code(self):
+        import whisper
+
+        def broken(size, device="cpu"):
+            raise RuntimeError("checksum mismatch")
+
+        whisper.load_model = broken
+        result = self.job()
+        self.assertEqual(result.exit_code, pipeline.EXIT_TRANSCRIBE)
+        self.assertIn("uvt --clear-cache", result.message)
+
+    def test_local_file_and_whisper_options(self):
+        import torch
+        import whisper
+
+        clip = helpers.make_tone(os.path.join(self.home, "clip.mp4"))
+        result = self.job(source=clip, provider="none", keys={}, threads=3, whisper_model="small")
+        self.assertEqual(result.exit_code, pipeline.EXIT_OK)
+        self.assertIn("- **Source File:** `%s`" % clip, helpers.read_text(result.report_path))
+        self.assertEqual(whisper.last_model, ("small", "cpu"))
+        self.assertEqual(whisper.last_options["fp16"], False)                       # keyed to GPU presence, not CPU type
+        self.assertEqual(torch.threads, 3)                                          # not forced to 1 outside Termux
+
+    def test_export_copy_and_filename_collisions(self):
+        export = os.path.join(self.home, "Documents", "UVT")
+        first = self.job(provider="none", keys={}, export_dir=export)
+        second = self.job(provider="none", keys={}, export_dir=export)
+        self.assertNotEqual(first.report_path, second.report_path)
+        self.assertTrue(os.path.isfile(first.export_path) and first.export_path.startswith(export))
+
+
+class CliTests(MockedCase):
+    def test_version_and_help(self):
+        for flag in ("-v", "--version"):
+            result = run_cli([flag], self.home)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "UVT Fact Checker " + __version__))
+        result = run_cli(["--help"], self.home)
+        self.assertEqual(result.returncode, 0)
+        for flag in ("-l, --low-power", "-o, --open", "-r, --reset", "-p, --purge", "-c, --clear-cache", "--repair", "-v, --version",
+                     "--doctor", "--gui", "-P, --provider", "Exit codes:"):
+            self.assertIn(flag, result.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "universal_video_transcriber.py")))   # no side effects
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".bashrc")))
+
+    def test_set_show_and_bad_values(self):
+        self.assertEqual(run_cli(["--set", "default_provider=Gemini", "--set", "max_claims=5"], self.home).returncode, 0)
+        shown = run_cli(["--show-settings"], self.home).stdout
+        self.assertRegex(shown, r"default_provider\s+gemini")
+        self.assertRegex(shown, r"max_claims\s+5")
+        self.assertEqual(run_cli(["--set", "default_provider=nope"], self.home).returncode, 1)
+        self.assertEqual(run_cli(["--set", "novalue"], self.home).returncode, 1)
+        self.assertEqual(run_cli(["-P", "nope", "https://x.example/v", "--no-ai"], self.home).returncode in (0, 3, 5), True)
+
+    def test_purge_asks_first(self):
+        folder = env.ensure_dir(env.output_dir())
+        open(os.path.join(folder, "UVT_a.md"), "w").close()
+        self.assertEqual(run_cli(["--purge"], self.home, stdin="n\n").returncode, 0)
+        self.assertEqual(os.listdir(folder), ["UVT_a.md"])
+        self.assertEqual(run_cli(["--purge", "-y"], self.home).returncode, 0)
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_repair_plan_never_deletes_keys(self):
+        from uvt import keystore
+
+        keystore.Keystore().set("gemini", "keep-me")
+        result = run_cli(["--repair"], self.home, stdin="n\n")
+        self.assertIn("NOT touched", result.stdout)
+        self.assertEqual(keystore.Keystore().get("gemini"), "keep-me")
+
+    def test_provider_choice_rules(self):
+        parser = cli.build_parser()
+        keystore = helpers.DictKeystore()
+        self.assertEqual(cli.choose_provider(parser.parse_args(["x", "--no-ai"]), {"default_provider": "gemini"}, keystore), "none")
+        self.assertEqual(cli.choose_provider(parser.parse_args(["x", "-P", "claude"]), {}, keystore), "anthropic")
+        self.assertEqual(cli.choose_provider(parser.parse_args(["x"]), {"default_provider": "deepseek"}, keystore), "deepseek")
+        with self.assertRaises(ValueError):
+            cli.choose_provider(parser.parse_args(["x", "-P", "nope"]), {}, keystore)
+
+    def test_overrides(self):
+        parser = cli.build_parser()
+        settings = cli.apply_overrides(settings_mod.load(), parser.parse_args(["x", "-l", "--research", "none", "--quality", "best", "--max-claims", "3"]))
+        self.assertEqual((settings["whisper_model"], settings["research_mode"], settings["quality"], settings["max_claims"]), ("tiny", "none", "best", 3))
+
+    def test_direct_url_run_through_main(self):
+        deps_check = deps.check
+        deps.check = lambda deep=False: [{"name": "all", "kind": "python", "ok": True, "detail": "ok"}]
+        self.addCleanup(lambda: setattr(deps, "check", deps_check))
+        os.environ["UVT_KEY_DEEPSEEK"] = "k"
+        self.addCleanup(lambda: os.environ.pop("UVT_KEY_DEEPSEEK", None))
+        settings_mod.save(helpers.make_settings(self.state, default_provider="deepseek", research_mode="none"))
+        self.assertEqual(cli.main(["https://www.youtube.com/watch?v=abc"]), pipeline.EXIT_OK)
+        self.assertEqual(len(glob.glob(os.path.join(env.output_dir(), "UVT_*.md"))), 1)
+
+    def test_unexpected_error_is_exit_code_1_with_log(self):
+        original = cli.dispatch
+        cli.dispatch = lambda args: (_ for _ in ()).throw(RuntimeError("boom"))
+        self.addCleanup(lambda: setattr(cli, "dispatch", original))
+        self.assertEqual(cli.main(["--show-settings"]), pipeline.EXIT_ERROR)
+        self.assertIn("RuntimeError: boom", helpers.read_text(env.log_file()))
+
+
+class WebUiTests(MockedCase):
+    def setUp(self):
+        super().setUp()
+        self.keystore = helpers.DictKeystore(deepseek="k")
+        self.web, self.web_state = webui.make_server("127.0.0.1", 0, self.keystore, token="test-token")
+        self.port = self.web.server_address[1]
+        threading.Thread(target=self.web.serve_forever, daemon=True).start()
+        from uvt import console
+
+        console.add_sink(self.web_state.log_sink)
+        self.addCleanup(lambda: console.remove_sink(self.web_state.log_sink))
+        self.addCleanup(self.web.server_close)
+        self.addCleanup(self.web.shutdown)
+        original = deps.check
+        deps.check = lambda deep=False: [{"name": "all", "kind": "python", "ok": True, "detail": "ok"}]
+        self.addCleanup(lambda: setattr(deps, "check", original))
+
+    def call(self, path, method="GET", body=None, token="test-token", headers=None, raw=None):
+        request_headers = {"X-UVT-Token": token} if token else {}
+        request_headers.update(headers or {})
+        data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+        request = urllib.request.Request("http://127.0.0.1:%d%s" % (self.port, path), data=data, headers=request_headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = response.read()
+                return response.status, (json.loads(payload) if "json" in response.headers.get("Content-Type", "") else payload), response.headers
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}"), exc.headers
+
+    def test_page_and_security_headers(self):
+        status, page, headers = self.call("/", token="")
+        self.assertEqual(status, 200)
+        self.assertIn(b"UVT Fact Checker", page)
+        self.assertIn("frame-ancestors 'none'", headers.get("Content-Security-Policy"))
+        self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+
+    def test_api_requires_token_host_and_same_origin(self):
+        self.assertEqual(self.call("/api/state", token="")[0], 401)
+        self.assertEqual(self.call("/api/state", token="wrong")[0], 401)
+        self.assertEqual(self.call("/api/state", headers={"Host": "evil.example:%d" % self.port})[0], 403)
+        self.assertEqual(self.call("/api/settings", "POST", {"quality": "best"}, headers={"Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.call("/api/state")[0], 200)
+        self.assertTrue(webui.host_allowed("192.168.1.20:8787", "0.0.0.0"))
+        self.assertTrue(webui.host_allowed("[::1]:8787", "127.0.0.1"))
+        self.assertFalse(webui.host_allowed("attacker.example", "0.0.0.0"))
+
+    def test_state_never_contains_key_values(self):
+        self.keystore.set("gemini", "AIza-very-secret")
+        status, state, _ = self.call("/api/state")
+        self.assertNotIn("AIza-very-secret", json.dumps(state))
+        gemini = [p for p in state["providers"] if p["id"] == "gemini"][0]
+        self.assertTrue(gemini["has_key"] and gemini["web_search"])
+
+    def test_settings_and_keys(self):
+        self.assertEqual(self.call("/api/settings", "POST", {"quality": "best", "max_claims": "4", "models.local": "qwen3", "default_provider": "Gemini"})[0], 200)
+        saved = settings_mod.load()
+        self.assertEqual((saved["quality"], saved["max_claims"], saved["models"], saved["default_provider"]), ("best", 4, {"local": "qwen3"}, "gemini"))
+        self.assertEqual(self.call("/api/settings", "POST", {"quality": "ultra"})[0], 400)
+        self.assertEqual(self.call("/api/settings", "POST", {"base_urls": {"openai": "http://evil"}})[0], 400)     # not editable from the page
+        self.assertEqual(self.call("/api/settings", "POST", {"http_timeout": 5})[0], 400)
+        self.assertEqual(self.call("/api/keys", "POST", {"name": "brave", "value": " bkey "})[0], 200)
+        self.assertEqual(self.keystore.get("brave"), "bkey")
+        self.assertEqual(self.call("/api/keys", "POST", {"name": "brave", "value": ""})[0], 200)
+        self.assertFalse(self.keystore.has("brave"))
+        self.assertEqual(self.call("/api/keys", "POST", {"name": "../../etc", "value": "x"})[0], 400)
+
+    def test_bad_requests(self):
+        self.assertEqual(self.call("/api/jobs", "POST", raw=b"not json")[0], 400)
+        self.assertEqual(self.call("/api/jobs", "POST", raw=b"[1]")[0], 400)
+        self.assertEqual(self.call("/api/jobs", "POST", {"source": ""})[0], 400)
+        self.assertEqual(self.call("/api/jobs", "POST", {"source": "x", "provider": "nope"})[0], 400)
+        self.assertEqual(self.call("/api/nothing")[0], 404)
+        self.assertEqual(self.call("/etc/passwd", token="")[0], 404)
+
+    def test_report_names_cannot_escape_the_folder(self):
+        folder = env.ensure_dir(env.output_dir())
+        with open(os.path.join(folder, "UVT_ok.md"), "w") as handle:
+            handle.write("# hi")
+        secret = os.path.join(self.home, "secret.md")
+        open(secret, "w").close()
+        self.assertEqual(self.call("/api/report?name=UVT_ok.md")[1]["markdown"], "# hi")
+        for name in ("../secret.md", "..%2Fsecret.md", "/etc/passwd", "UVT_ok.md/../../secret.md", "nope.md", "x.txt"):
+            self.assertEqual(self.call("/api/report?name=" + name)[0], 404, name)
+        self.assertEqual(self.call("/api/report/delete", "POST", {"name": "../secret.md"})[0], 404)
+        self.assertTrue(os.path.exists(secret))
+        self.assertEqual(self.call("/api/report/delete", "POST", {"name": "UVT_ok.md"})[0], 200)
+        self.assertEqual(self.call("/api/reports")[1]["reports"], [])
+
+    def test_upload_sanitises_the_filename(self):
+        status, body, _ = self.call("/api/upload", "POST", raw=b"video-bytes", headers={"X-Filename": "..%2F..%2Fevil%20name.mp4"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["path"].startswith(os.path.join(env.temp_root(), "uploads")))
+        self.assertTrue(body["path"].endswith("evil name.mp4"))
+        self.assertEqual(helpers.read_text(body["path"], "rb"), b"video-bytes")
+        self.assertEqual(self.call("/api/upload", "POST", raw=b"")[0], 413)
+
+    def test_job_runs_end_to_end_and_streams_progress(self):
+        settings_mod.save(helpers.make_settings(self.state, research_mode="none"))
+        status, body, _ = self.call("/api/jobs", "POST", {"source": "https://youtu.be/abc", "provider": "deepseek"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.call("/api/jobs", "POST", {"source": "https://youtu.be/abc", "provider": "deepseek"})[0] in (200, 409), True)
+        deadline = time.time() + 60
+        job = {}
+        while time.time() < deadline:
+            job = self.call("/api/job?since=0")[1]
+            if job["status"] == "done":
+                break
+            time.sleep(0.2)
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual(job["result"]["exit_code"], 0)
+        tags = [entry[0] for entry in job["log"]]
+        self.assertIn("PHASE", tags)
+        self.assertIn("DONE", tags)
+        self.assertEqual(self.call("/api/job?since=%d" % job["next"])[1]["log"], [])
+        markdown = self.call("/api/report?name=" + job["result"]["report"])[1]["markdown"]
+        self.assertIn("## 1. Shareable Debunk", markdown)
+
+    def test_locked_keystore_is_reported(self):
+        self.web_state.keystore = None
+        self.assertTrue(self.call("/api/state")[1]["keys_locked"])
+        self.assertEqual(self.call("/api/keys", "POST", {"name": "brave", "value": "x"})[0], 409)
+
+
+class IntegrateTests(helpers.IsolatedCase):
+    def setUp(self):
+        super().setUp()
+        self.bin = os.path.join(self.home, "bin-test")
+        os.environ["UVT_BIN_DIR"] = self.bin
+        self._argv = sys.argv
+        sys.argv = [os.path.join(helpers.SRC, "uvt", "__main__.py")]
+
+    def tearDown(self):
+        sys.argv = self._argv
+        super().tearDown()
+
+    def test_launcher_and_stub_work_and_v1_script_is_backed_up(self):
+        old = os.path.join(self.home, "universal_video_transcriber.py")
+        with open(old, "w") as handle:
+            handle.write('#!/usr/bin/env python3\nVERSION = "1.15.7"\nprint("old")\n')
+        self.assertEqual(integrate.install(), 0)
+        self.assertEqual(helpers.read_text(old + ".v1.15.7.bak").count("old"), 1)
+        for command in ([os.path.join(self.bin, "uvt"), "--version"], [sys.executable, old, "--version"]):
+            result = subprocess.run(command, capture_output=True, text=True, env=dict(os.environ, UVT_HOME=self.home))
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "UVT Fact Checker " + __version__), result.stderr)
+        self.assertEqual(integrate.install(), 0)                                     # running it again is harmless
+        self.assertEqual(len(glob.glob(old + "*.bak")), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".bashrc")))         # shell profiles are never edited
+
+    def test_termux_hooks(self):
+        shortcuts = os.path.join(self.home, ".shortcuts")
+        os.makedirs(shortcuts)
+        with open(os.path.join(shortcuts, "UVT_Quick_Check.sh"), "w") as handle:
+            handle.write("#!/bin/bash\necho v1\n")
+        foreign = os.path.join(self.home, "bin", "termux-url-opener")
+        os.makedirs(os.path.dirname(foreign))
+        with open(foreign, "w") as handle:
+            handle.write("#!/bin/sh\necho mine\n")
+        launcher = integrate.write_launcher()
+        notes = " ".join(integrate.write_termux_hooks(launcher))
+        self.assertIn("Share hook NOT installed", notes)
+        self.assertEqual(helpers.read_text(foreign), "#!/bin/sh\necho mine\n")              # someone else's hook is left alone
+        self.assertTrue(os.path.exists(os.path.join(shortcuts, "UVT_Quick_Check.sh.v1.bak")))
+        integrate.write_termux_hooks(launcher, force=True)
+        self.assertIn(integrate.MARKER, helpers.read_text(foreign))
+        self.assertEqual(len(glob.glob(foreign + ".*.bak")), 1)
+        for name in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh"):
+            path = os.path.join(shortcuts, name)
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o700)
+            self.assertEqual(subprocess.run(["bash", "-n", path]).returncode, 0)
+        self.assertEqual(subprocess.run(["bash", "-n", foreign]).returncode, 0)
+
+    def run_quick_check(self, tools):
+        """Run the generated widget script with fake Termux tools on PATH."""
+        fake_bin = os.path.join(self.home, "fake-termux")
+        os.makedirs(fake_bin, exist_ok=True)
+        for name, body in tools.items():
+            path = os.path.join(fake_bin, name)
+            with open(path, "w") as handle:
+                handle.write("#!/bin/bash\n" + body + "\n")
+            os.chmod(path, 0o755)
+        launcher = os.path.join(fake_bin, "uvt")
+        with open(launcher, "w") as handle:
+            handle.write("#!/bin/bash\necho \"UVT-CALLED:$1\"\nexit 2\n")
+        os.chmod(launcher, 0o755)
+        integrate.write_termux_hooks(launcher)
+        script = os.path.join(self.home, ".shortcuts", "UVT_Quick_Check.sh")
+        python_dir = os.path.dirname(sys.executable)
+        environment = dict(os.environ, PATH=os.pathsep.join([fake_bin, python_dir, "/usr/bin", "/bin"]))
+        if not os.path.exists(os.path.join(python_dir, "python")):
+            os.symlink(sys.executable, os.path.join(fake_bin, "python"))
+        return subprocess.run(["bash", script], input="\n", capture_output=True, text=True, env=environment, timeout=60)
+
+    def test_quick_check_uses_clipboard_link_when_confirmed(self):
+        result = self.run_quick_check({
+            "termux-clipboard-get": "echo 'https://youtu.be/clip'",
+            "termux-dialog": "if [ \"$1\" = confirm ]; then echo '{\"code\":0,\"text\":\"yes\"}'; else echo '{\"code\":-1,\"text\":\"typed\"}'; fi",
+            "termux-toast": "exit 0"})
+        self.assertIn("UVT-CALLED:https://youtu.be/clip", result.stdout)
+        self.assertEqual(result.returncode, 2)                                        # UVT's exit code is passed through
+
+    def test_quick_check_falls_back_to_typed_url_and_handles_cancel(self):
+        result = self.run_quick_check({
+            "termux-clipboard-get": "echo 'just some text'",
+            "termux-dialog": "echo '{\"code\":-1,\"text\":\" https://fb.com/share/r/1 \"}'", "termux-toast": "exit 0"})
+        self.assertIn("UVT-CALLED:https://fb.com/share/r/1", result.stdout)
+        result = self.run_quick_check({"termux-dialog": "echo '{\"code\":-2,\"text\":\"\"}'", "termux-toast": "echo TOAST:$1"})
+        self.assertNotIn("UVT-CALLED", result.stdout)
+        self.assertIn("TOAST:UVT canceled", result.stdout)
+        self.assertEqual(result.returncode, 0)
+        result = self.run_quick_check({"termux-dialog": "echo 'garbage not json'", "termux-toast": "exit 0"})
+        self.assertNotIn("UVT-CALLED", result.stdout)
+
+
+class ConventionTests(unittest.TestCase):
+    def project_files(self):
+        patterns = ("src/uvt/*.py", "src/uvt/providers/*.py", "src/uvt/*.html", "tests/*.py", "scripts/*", "*.sh", "*.ps1", "*.md", "docs/*.md")
+        files = []
+        for pattern in patterns:
+            files.extend(glob.glob(os.path.join(helpers.ROOT, pattern)))
+        return [path for path in files if os.path.isfile(path) and "v1.16.0-handoff" not in path]
+
+    def test_every_file_has_the_standard_header(self):
+        files = self.project_files()
+        self.assertGreater(len(files), 30)
+        for path in files:
+            head = helpers.read_text(path)[:3000]
+            name = os.path.basename(path)
+            self.assertRegex(head, r"Script Name\s+: %s" % re.escape(name), path)
+            self.assertRegex(head, r"Author\s+: Rocky Cooper \(id10tmau5\)", path)
+            self.assertRegex(head, r"Version\s+: %s\b" % re.escape(__version__), path)
+            for field in ("Description", "Requirements", "Associated Files"):
+                self.assertRegex(head, r"%s\s+:" % field, path)
+
+    def test_no_placeholders_or_legacy_author_strings(self):
+        for path in self.project_files():
+            text = helpers.read_text(path)
+            if os.path.basename(path) in ("test_app.py", "CHANGELOG.md"):
+                continue
+            for banned in ("TODO", "FIXME", "<your"):
+                self.assertNotIn(banned, text, "%s contains %s" % (path, banned))
+
+
+if __name__ == "__main__":
+    unittest.main()

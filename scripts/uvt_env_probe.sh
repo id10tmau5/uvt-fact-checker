@@ -1,6 +1,15 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# UVT Quick Fact Check - read-only Termux/Python dependency probe
-# Makes no package or configuration changes.
+# ==============================================================================
+#  Script Name      : uvt_env_probe.sh
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Read-only Termux/Python environment probe for diagnosing
+#                     dependency problems. Makes no package or configuration
+#                     changes. 'uvt --doctor' covers the same ground from inside
+#                     UVT; this script still works when UVT itself cannot start.
+#  Requirements     : Termux, bash, python
+#  Associated Files : none (prints to the terminal only)
+# ==============================================================================
 
 set +e
 
@@ -51,7 +60,11 @@ checks = [
     ("numba", "numba"),
     ("tiktoken", "tiktoken"),
     ("tqdm", "tqdm"),
+    ("yt_dlp", "yt-dlp"),
+    ("cryptography", "cryptography"),
 ]
+
+# numba is expected to FAIL on Termux: UVT replaces it with a built-in shim.
 
 print(f"Python executable: {sys.executable}")
 print(f"Python version: {sys.version.splitlines()[0]}")
