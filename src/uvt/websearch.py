@@ -252,7 +252,11 @@ def is_public_host(url):
             address = ipaddress.ip_address(info[4][0].split("%")[0])
         except ValueError:
             return False
-        if address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_multicast:
+        mapped = getattr(address, "ipv4_mapped", None)
+        if mapped is not None:
+            address = mapped
+        # is_global also excludes carrier-grade NAT space (100.64.0.0/10), which tailnets use.
+        if not address.is_global or address.is_multicast:
             return False
     return True
 

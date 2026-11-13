@@ -16,6 +16,8 @@ import re
 import shutil
 import subprocess
 import time
+import urllib.parse
+import urllib.request
 
 from . import console, env, net
 
@@ -39,7 +41,8 @@ def extract_source(raw):
     if not text:
         raise SourceError("No video URL or file path was provided.")
     if text.lower().startswith("file://"):
-        text = text[7:]
+        # url2pathname turns file:///C:/v.mp4 into C:\v.mp4 on Windows and decodes %20.
+        text = urllib.request.url2pathname(urllib.parse.urlparse(text).path)
     expanded = os.path.expanduser(text)
     if os.path.isfile(expanded):
         return "file", os.path.abspath(expanded)
@@ -204,7 +207,7 @@ def extract_local_audio(path, job_dir):
     if not ffmpeg:
         raise SourceError("ffmpeg is not installed. Run 'uvt --doctor'.")
     audio_path = os.path.join(job_dir, "audio.wav")
-    command = [ffmpeg, "-nostdin", "-y", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+    command = [ffmpeg, "-nostdin", "-y", "-protocol_whitelist", "file,pipe", "-i", path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                "-loglevel", "error", audio_path]
     console.status("SOURCE", "Extracting audio from the local file...")
     result = subprocess.run(command, capture_output=True, text=True, errors="replace")

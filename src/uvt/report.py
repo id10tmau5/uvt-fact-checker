@@ -28,6 +28,11 @@ def md_escape(text):
     return re.sub(r"([\[\]|])", r"\\\1", str(text or "")).replace("\n", " ").strip()
 
 
+def md_url(url):
+    """Percent-encode the characters that could end a Markdown link or an HTML attribute early."""
+    return re.sub(r"[\s()<>\"'`\[\]]", lambda match: "%%%02X" % ord(match.group(0)), str(url or ""))
+
+
 def slugify(text, limit=40):
     """Return a filesystem-safe slug for report filenames."""
     slug = re.sub(r"[^A-Za-z0-9]+", "-", str(text or "")).strip("-")
@@ -139,7 +144,7 @@ def _source_label(source):
         extras.append(source["date"])
     if source.get("tier") and source["tier"] != "other":
         extras.append(source["tier"])
-    return "[%s](%s)%s" % (title, source["url"], (" - " + ", ".join(extras)) if extras else "")
+    return "[%s](%s)%s" % (title, md_url(source["url"]), (" - " + ", ".join(extras)) if extras else "")
 
 
 def _refs(numbers):

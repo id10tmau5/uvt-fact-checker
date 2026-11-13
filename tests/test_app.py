@@ -206,6 +206,24 @@ class CliTests(MockedCase):
         with self.assertRaises(ValueError):
             cli.choose_provider(parser.parse_args(["x", "-P", "nope"]), {}, keystore)
 
+    def test_shared_text_cannot_act_as_options(self):
+        args = cli.build_parser().parse_args(["--", "-ry"])
+        self.assertEqual((args.source, args.reset, args.yes), ("-ry", False, False))
+
+    def test_purge_only_removes_reports(self):
+        folder = env.ensure_dir(env.output_dir())
+        for name in ("UVT_a.md", "family_photo.jpg", "notes.md"):
+            open(os.path.join(folder, name), "w").close()
+        self.assertEqual(cli.purge_reports(True), 0)
+        self.assertEqual(sorted(os.listdir(folder)), ["family_photo.jpg", "notes.md"])
+
+    def test_reset_only_removes_uvt_files(self):
+        folder = env.ensure_private_dir(env.config_dir())
+        for name in ("settings.json", "secrets.json", "someone_elses.txt"):
+            open(os.path.join(folder, name), "w").close()
+        cli.remove_config_files()
+        self.assertEqual(os.listdir(folder), ["someone_elses.txt"])
+
     def test_overrides(self):
         parser = cli.build_parser()
         settings = cli.apply_overrides(settings_mod.load(), parser.parse_args(["x", "-l", "--research", "none", "--quality", "best", "--max-claims", "3"]))
@@ -264,6 +282,14 @@ class WebUiTests(MockedCase):
         self.assertIn(b"UVT Fact Checker", page)
         self.assertIn("frame-ancestors 'none'", headers.get("Content-Security-Policy"))
         self.assertEqual(headers.get("X-Frame-Options"), "DENY")
+
+    def test_scripts_need_the_response_nonce(self):
+        status, page, headers = self.call("/", token="")
+        policy = headers.get("Content-Security-Policy")
+        nonce = re.search(r"script-src 'nonce-([\w-]+)'", policy).group(1)
+        self.assertIn(('<script nonce="%s">' % nonce).encode(), page)
+        self.assertNotIn("unsafe-inline'; img", policy.split("script-src")[1])   # inline handlers cannot run
+        self.assertIn("script-src 'none'", self.call("/api/state")[2].get("Content-Security-Policy"))
 
     def test_api_requires_token_host_and_same_origin(self):
         self.assertEqual(self.call("/api/state", token="")[0], 401)
@@ -411,7 +437,7 @@ class IntegrateTests(helpers.IsolatedCase):
             os.chmod(path, 0o755)
         launcher = os.path.join(fake_bin, "uvt")
         with open(launcher, "w") as handle:
-            handle.write("#!/bin/bash\necho \"UVT-CALLED:$1\"\nexit 2\n")
+            handle.write("#!/bin/bash\necho \"UVT-CALLED:$1:$2\"\nexit 2\n")
         os.chmod(launcher, 0o755)
         integrate.write_termux_hooks(launcher)
         script = os.path.join(self.home, ".shortcuts", "UVT_Quick_Check.sh")
@@ -426,14 +452,14 @@ class IntegrateTests(helpers.IsolatedCase):
             "termux-clipboard-get": "echo 'https://youtu.be/clip'",
             "termux-dialog": "if [ \"$1\" = confirm ]; then echo '{\"code\":0,\"text\":\"yes\"}'; else echo '{\"code\":-1,\"text\":\"typed\"}'; fi",
             "termux-toast": "exit 0"})
-        self.assertIn("UVT-CALLED:https://youtu.be/clip", result.stdout)
+        self.assertIn("UVT-CALLED:--:https://youtu.be/clip", result.stdout)      # '--' stops shared text acting as options
         self.assertEqual(result.returncode, 2)                                        # UVT's exit code is passed through
 
     def test_quick_check_falls_back_to_typed_url_and_handles_cancel(self):
         result = self.run_quick_check({
             "termux-clipboard-get": "echo 'just some text'",
             "termux-dialog": "echo '{\"code\":-1,\"text\":\" https://fb.com/share/r/1 \"}'", "termux-toast": "exit 0"})
-        self.assertIn("UVT-CALLED:https://fb.com/share/r/1", result.stdout)
+        self.assertIn("UVT-CALLED:--:https://fb.com/share/r/1", result.stdout)
         result = self.run_quick_check({"termux-dialog": "echo '{\"code\":-2,\"text\":\"\"}'", "termux-toast": "echo TOAST:$1"})
         self.assertNotIn("UVT-CALLED", result.stdout)
         self.assertIn("TOAST:UVT canceled", result.stdout)

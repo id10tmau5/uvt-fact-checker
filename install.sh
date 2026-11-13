@@ -134,15 +134,26 @@ install_termux_deps() {
     run "$PYTHON" -m pip install --no-deps openai-whisper
 }
 
+# Return 0 when the virtual environment exists and its pip works.
+venv_is_healthy() {
+    [[ -x "$1/bin/python" ]] && "$1/bin/python" -m pip --version >/dev/null 2>&1
+}
+
 # Linux: a private virtual environment, so the system Python stays untouched.
 install_linux_deps() {
     local venv="$INSTALL_DIR/venv"
     say "INFO" "A private Python environment will be created at $venv"
     say "INFO" "Packages: yt-dlp, openai-whisper (pulls in PyTorch, a download of 1-3 GB), cryptography"
     confirm "Create the environment and install these packages now?" || { say "INFO" "Cancelled."; exit 2; }
-    if [[ ! -x "$venv/bin/python" ]]; then
-        run "$PYTHON" -m venv "$venv" ||
+    if ! venv_is_healthy "$venv"; then
+        # A half-created environment (python but no pip) would fail on every re-run; start clean.
+        if [[ -d "$venv" && "$venv" == "$INSTALL_DIR/venv" ]]; then
+            run rm -rf "$venv"
+        fi
+        if ! run "$PYTHON" -m venv "$venv"; then
+            [[ "$DRY_RUN" -eq 1 ]] || rm -rf "$venv"
             die "Could not create a virtual environment. On Debian/Ubuntu run:  sudo apt-get install -y python3-venv"
+        fi
     fi
     run "$venv/bin/python" -m pip install --upgrade pip
     run "$venv/bin/python" -m pip install --upgrade yt-dlp openai-whisper cryptography

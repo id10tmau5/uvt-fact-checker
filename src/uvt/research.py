@@ -105,6 +105,27 @@ SYNTH_SYSTEM = (
 
 
 # -- small helpers -------------------------------------------------------------
+_MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_TAG_RE = re.compile(r"</?\s*(?:transcript|evidence)\s*>", re.IGNORECASE)
+
+
+def plain(text, limit):
+    """Return model-written prose with every link removed.
+
+    Links in a report may only come from retrieved sources, so anything
+    link-shaped that a model writes (possibly because a page told it to) is
+    reduced to its visible text.
+    """
+    text = _MD_LINK_RE.sub(r"\1", str(text or ""))
+    text = _URL_RE.sub("[link removed]", text)
+    return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def untrusted(text):
+    """Remove the wrapper tags from untrusted text so it cannot end its own block."""
+    return _TAG_RE.sub(" ", str(text or ""))
+
 def parse_json_block(text):
     """Return the first JSON object found in model output, or None.
 
@@ -181,7 +202,7 @@ def _as_list(value):
     """Return value as a list of non-empty strings."""
     if isinstance(value, str):
         value = [value]
-    return [str(item).strip() for item in value or [] if str(item).strip()] if isinstance(value, list) else []
+    return [plain(item, 500) for item in value or [] if str(item).strip()] if isinstance(value, list) else []
 
 
 def _norm(text):
@@ -218,8 +239,8 @@ def normalise_claim(raw):
     except (TypeError, ValueError):
         importance = 3
     return {
-        "claim": text[:400],
-        "quote": str(raw.get("quote") or "").strip()[:300],
+        "claim": plain(text, 400),
+        "quote": plain(raw.get("quote"), 300),
         "timestamp": str(raw.get("timestamp") or "").strip()[:8],
         "type": str(raw.get("type") or "other").strip().lower()[:20],
         "importance": importance,
@@ -252,13 +273,13 @@ def normalise_verdict(raw, mode, source_count):
                     continue
                 if 1 <= number <= source_count and number not in numbers:
                     numbers.append(number)       # silently drop citations that do not exist
-            evidence.append({"point": str(item["point"]).strip()[:500], "sources": numbers})
+            evidence.append({"point": plain(item["point"], 500), "sources": numbers})
     return {
         "verdict": verdict,
         "confidence": confidence,
-        "finding": str(raw.get("finding") or "").strip()[:1500] or "The model did not return a usable explanation.",
+        "finding": plain(raw.get("finding"), 1500) or "The model did not return a usable explanation.",
         "evidence": evidence[:6],
-        "context": str(raw.get("context") or "").strip()[:800],
+        "context": plain(raw.get("context"), 800),
     }
 
 
@@ -298,7 +319,7 @@ class ResearchEngine:
         failures = 0
         for index, chunk in enumerate(chunks, start=1):
             console.status("CLAIMS", "Reading transcript part %d of %d..." % (index, len(chunks)))
-            user = "Transcript part %d of %d:\n<transcript>\n%s\n</transcript>" % (index, len(chunks), chunk)
+            user = "Transcript part %d of %d:\n<transcript>\n%s\n</transcript>" % (index, len(chunks), untrusted(chunk))
             try:
                 result = self.provider.generate(EXTRACT_SYSTEM, user, purpose="claim extraction")
             except AllModelsFailed as exc:
@@ -309,7 +330,7 @@ class ResearchEngine:
                 continue
             data = parse_json_block(result.text) or {}
             if data.get("summary"):
-                summaries.append(str(data["summary"]).strip()[:400])
+                summaries.append(plain(data["summary"], 400))
             for raw in data.get("claims") or []:
                 claim = normalise_claim(raw)
                 if claim:
@@ -389,7 +410,7 @@ class ResearchEngine:
                     websearch.domain_of(source["url"]),
                     source["tier"],
                     (" | " + source["date"]) if source.get("date") else "",
-                    source.get("excerpt") or source.get("snippet") or "(no text available)",
+                    untrusted(source.get("excerpt") or source.get("snippet") or "(no text available)"),
                 )
             )
         if not lines:
@@ -469,16 +490,16 @@ class ResearchEngine:
                 ("\n  Context: " + claim["context"]) if claim.get("context") else ""))
         excerpt = transcript if len(transcript) <= 12000 else transcript[:8000] + "\n[...]\n" + transcript[-4000:]
         user = "Researched claims:\n%s\n\nSummaries of each part of the video:\n%s\n\n<transcript>\n%s\n</transcript>" % (
-            "\n\n".join(lines) or "(no checkable claims were found)", "\n".join("- " + s for s in summaries) or "(none)", excerpt)
+            "\n\n".join(lines) or "(no checkable claims were found)", "\n".join("- " + s for s in summaries) or "(none)", untrusted(excerpt))
         result = self.provider.generate(SYNTH_SYSTEM, user, purpose="report synthesis")
         data = parse_json_block(result.text) or {}
         rhetoric = []
         for item in data.get("rhetoric") or []:
             if isinstance(item, dict) and str(item.get("technique") or "").strip():
-                rhetoric.append({key: str(item.get(key) or "").strip()[:400] for key in ("technique", "example", "why")})
+                rhetoric.append({key: plain(item.get(key), 400) for key in ("technique", "example", "why")})
         return {
-            "overall_verdict": str(data.get("overall_verdict") or "").strip()[:80],
-            "summary": str(data.get("summary") or "").strip()[:900],
+            "overall_verdict": plain(data.get("overall_verdict"), 80),
+            "summary": plain(data.get("summary"), 900),
             "strongest_points": _as_list(data.get("strongest_points"))[:3],
             "gets_right": _as_list(data.get("gets_right"))[:6],
             "leaves_out": _as_list(data.get("leaves_out"))[:6],

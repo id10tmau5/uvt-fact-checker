@@ -147,6 +147,18 @@ def classify_http(status, text, retry_after=None):
     return BAD_REQUEST
 
 
+class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only within the same host, so API keys in headers never leak elsewhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlparse(newurl).netloc.lower() != urllib.parse.urlparse(req.full_url).netloc.lower():
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_SameHostRedirects())
+
+
 def request_json(url, method="GET", headers=None, body=None, timeout=120, expect_json=True):
     """Perform one HTTP request and return the decoded JSON (or text).
 
@@ -162,7 +174,7 @@ def request_json(url, method="GET", headers=None, body=None, timeout=120, expect
         request_headers.setdefault("Content-Type", "application/json")
     request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _OPENER.open(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         raw_body = ""

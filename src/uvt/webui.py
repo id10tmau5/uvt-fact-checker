@@ -147,6 +147,9 @@ def start_job(state, payload):
         except Exception as exc:
             console.debug_exception("web job")
             outcome = {"exit_code": 1, "status": "failed", "message": "%s: %s" % (exc.__class__.__name__, exc), "report": ""}
+        uploads = os.path.join(env.temp_root(), "uploads") + os.sep
+        if os.path.abspath(source).startswith(uploads) and os.path.isfile(source):
+            os.remove(source)                       # uploaded copies are only needed for their own job
         with state.lock:
             if state.job["id"] == job_id:
                 state.job["result"] = outcome
@@ -184,8 +187,8 @@ class Handler(BaseHTTPRequestHandler):
         console.debug("web: " + (fmt % args))
 
     # -- response helpers --------------------------------------------------
-    def _send(self, status, body, content_type="application/json; charset=utf-8"):
-        """Send one complete response."""
+    def _send(self, status, body, content_type="application/json; charset=utf-8", nonce=""):
+        """Send one complete response. Scripts only run when they carry this response's nonce."""
         data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -195,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
-                         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src %s; " % (("'nonce-%s'" % nonce) if nonce else "'none'") +
                          "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.end_headers()
         self.wfile.write(data)
@@ -244,7 +247,8 @@ class Handler(BaseHTTPRequestHandler):
             if not host_allowed(self.headers.get("Host"), self.state.host):
                 return self._send(403, b"Forbidden host.", "text/plain; charset=utf-8")
             page = pkgutil.get_data("uvt", "webui.html") or b"UVT web page is missing from this build."
-            return self._send(200, page, "text/html; charset=utf-8")
+            nonce = secrets.token_urlsafe(16)
+            return self._send(200, page.replace(b"__UVT_NONCE__", nonce.encode("ascii")), "text/html; charset=utf-8", nonce=nonce)
         if not parsed.path.startswith("/api/"):
             return self._send(404, {"error": "Not found."})
         if not self._authorised():
@@ -388,8 +392,13 @@ def make_server(host, port, keystore, token=None):
     """Create the HTTP server (not yet serving). Port 0 picks a free port."""
     state = AppState(keystore, token or secrets.token_urlsafe(24), host)
     handler = type("UVTHandler", (Handler,), {"state": state})
-    server = ThreadingHTTPServer((host, port), handler)
-    server.daemon_threads = True
+    server_class = type("UVTServer", (ThreadingHTTPServer,), {
+        "address_family": socket.AF_INET6 if ":" in host else socket.AF_INET,
+        # On Windows SO_REUSEADDR would let a second copy bind the same port silently.
+        "allow_reuse_address": os.name != "nt",
+        "daemon_threads": True,
+    })
+    server = server_class((host, port), handler)
     state.server = server
     return server, state
 
@@ -402,16 +411,16 @@ def serve(host, port, keystore, open_browser=True):
         console.error("The web interface could not start on %s:%s (%s). Try another --port." % (host, port, exc))
         return 1
     actual_port = server.server_address[1]
-    shown_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    shown_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else ("[%s]" % host if ":" in host else host)
     url = "http://%s:%d/#t=%s" % (shown_host, actual_port, state.token)
     console.section("UVT Web Interface")
-    console.ok("Open: %s" % url)
+    console.plain("[OK]".ljust(console.TAG_WIDTH) + "Open: " + url)      # not logged: the link carries the session token
     if host in ("0.0.0.0", "::"):
         address = lan_address()
         console.warn("Listening on your whole network. Anyone with the link below can start jobs and change keys; "
                      "the connection is not encrypted, so use this only on a network you trust.")
         if address:
-            console.info("From another device: http://%s:%d/#t=%s" % (address, actual_port, state.token))
+            console.plain("[INFO]".ljust(console.TAG_WIDTH) + "From another device: http://%s:%d/#t=%s" % (address, actual_port, state.token))
     console.info("Press Ctrl+C here (or Stop in the page) to shut it down.")
     console.add_sink(state.log_sink)
     if open_browser:

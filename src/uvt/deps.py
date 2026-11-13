@@ -153,6 +153,10 @@ def ensure_ready(assume_yes=False):
     os.environ["UVT_BOOTSTRAPPED"] = "1"
     try:
         sys.stdout.flush()
+        if env.IS_WINDOWS:
+            # Windows has no real exec: os.execv re-joins arguments unquoted (breaking paths
+            # with spaces) and detaches from the terminal, so run a child and pass its code on.
+            sys.exit(subprocess.call([sys.executable] + sys.argv))
         os.execv(sys.executable, [sys.executable] + sys.argv)
     except OSError as exc:
         console.error("Could not restart automatically (%s). Please run UVT again." % exc)

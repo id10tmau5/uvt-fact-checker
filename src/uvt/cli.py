@@ -22,6 +22,7 @@ from .keystore import SERVICE_KEYS, Keystore, KeystoreError, PassphraseRequired
 from .pipeline import (EXIT_DEPENDENCY, EXIT_ERROR, EXIT_INTERRUPTED, EXIT_MEANINGS, EXIT_OK, JobOptions, run_job)
 
 MAX_LOG_BYTES = 1024 * 1024
+CONFIG_FILES = ("settings.json", "secrets.json", ".uvt_key", "config.json", "uvt.log", "uvt.log.1")
 
 
 def build_parser():
@@ -300,7 +301,11 @@ def edit_settings():
 def purge_reports(assume_yes):
     """Delete every saved report after confirmation."""
     folder = env.output_dir()
-    files = [name for name in os.listdir(folder) if os.path.isfile(os.path.join(folder, name))] if os.path.isdir(folder) else []
+    files = []
+    if os.path.isdir(folder):
+        # Only UVT's own reports: the folder may hold other files (or be a shared folder).
+        files = [name for name in os.listdir(folder)
+                 if name.startswith("UVT_") and name.endswith(".md") and os.path.isfile(os.path.join(folder, name))]
     if not files:
         console.info("There are no saved reports to delete.")
         return EXIT_OK
@@ -314,6 +319,19 @@ def purge_reports(assume_yes):
     return EXIT_OK
 
 
+def remove_config_files():
+    """Delete only the files UVT itself keeps in the config folder, then the folder if empty."""
+    folder = env.config_dir()
+    for name in CONFIG_FILES:
+        for path in (os.path.join(folder, name), os.path.join(folder, name + ".tmp")):
+            if os.path.isfile(path):
+                os.remove(path)
+    try:
+        os.rmdir(folder)
+    except OSError:
+        pass        # something else lives there; leave it alone
+
+
 def reset_environment(assume_yes):
     """Erase keys, settings, shortcuts and temporary files after confirmation."""
     console.plain("\n" + "=" * 50 + "\n  FACTORY RESET\n" + "=" * 50)
@@ -322,7 +340,7 @@ def reset_environment(assume_yes):
         console.info("Reset canceled.")
         return EXIT_OK
     also_reports = console.confirm(" Also delete all saved reports?", assume_yes=False) if not assume_yes else False
-    shutil.rmtree(env.config_dir(), ignore_errors=True)
+    remove_config_files()
     shutil.rmtree(env.temp_root(), ignore_errors=True)
     for name in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh"):
         path = os.path.join(env.shortcuts_dir(), name)

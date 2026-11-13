@@ -94,6 +94,33 @@ class RequestTests(unittest.TestCase):
             net.request_json(self.state.url("openai/models"), timeout=1)
         self.assertEqual(caught.exception.kind, net.TIMEOUT)
 
+    def test_api_keys_do_not_follow_redirects_to_another_host(self):
+        import http.server
+        import threading
+
+        target = self.state.url("openai/models").replace("127.0.0.1", "localhost")
+
+        class Redirector(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(302)
+                self.send_header("Location", target)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Redirector)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        before = len(self.state.calls("/openai/models"))
+        try:
+            with self.assertRaises(net.ApiError):
+                net.request_json("http://127.0.0.1:%d/x" % server.server_address[1], headers={"Authorization": "Bearer SECRET"})
+        finally:
+            server.shutdown()
+            server.server_close()
+        self.assertEqual(len(self.state.calls("/openai/models")), before)
+
     def test_connection_refused_is_network_error(self):
         with self.assertRaises(net.ApiError) as caught:
             net.request_json("http://127.0.0.1:9/nothing", timeout=3)
