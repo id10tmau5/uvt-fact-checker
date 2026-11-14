@@ -33,7 +33,8 @@
 | `transcribe.py` | Whisper. |
 | `notify.py` | Notifications, wake lock, opening reports. |
 | `deps.py` | Dependency checks, doctor, repair, update, cache clearing. |
-| `pipeline.py` | One job from start to finish; exit codes. |
+| `pipeline.py` | One job from start to finish; decides the report status. |
+| `exitcodes.py` | The exit codes, defined once. |
 | `integrate.py` | `uvt --install`: launcher, compatibility stub, Android shortcuts and share hook. |
 | `webui.py`, `webui.html` | Local web interface. |
 | `cli.py` | Arguments, menu, key and settings managers. |
@@ -50,7 +51,9 @@ input (URL / share text / file)
 ```
 
 Failure handling: a source failure exits 3 and a transcription failure exits 4, both with a notification. Any failure
-after the transcript exists still writes the report (status `partial`, exit 2).
+after the transcript exists still writes the report. The status is `partial` (exit 2) when the analysis did not run,
+when any claim could not be researched, when part of the transcript could not be analysed, or when the summary is
+missing; `complete` (exit 0) only when every stage succeeded.
 
 ## Provider contract
 
@@ -63,15 +66,19 @@ An adapter supplies `discover()`, `tier_of(model)`, `sort_key(model)` and `call(
    `network`, `empty`) with 5/15/30 s backoff or the server's `Retry-After` (waits over 60 s move on instead).
 3. `not_found`, `quota` and `bad_request` move to the next model without retrying.
 4. `auth` and `blocked` stop immediately. A safety block is never worked around.
-5. Record every attempt; credit only models that returned content; promote a working model for later calls.
+5. Record every attempt; credit only models that returned content; promote a working model for later calls; stop
+   offering a model that is out of quota or missing for the rest of the run. A reply in an unexpected shape is
+   treated as a server fault, so it is retried and appears in the audit trail.
 
 HTTP 429 is split into temporary throttling and a hard quota by `net.classify_rate_limit` using word-boundary
 matching, Google quota ids and the presence of a retry delay.
 
 ## Research engine
 
-1. **Extract.** The transcript is split into chunks of about 7,000 characters on sentence boundaries; each chunk
-   yields a one-line summary and up to twelve claims (normalised text, quote, timestamp, type, importance, queries).
+1. **Extract.** Whisper segments are joined with `[m:ss]` markers, then split into chunks of about 7,000 characters
+   on sentence boundaries; each chunk yields a one-line summary and up to twelve claims (normalised text, quote,
+   timestamp copied from a marker, type, importance, queries). A reply that is cut off or is not JSON is retried once
+   with a larger limit and then counted as a failure, never as "no claims".
 2. **Reduce.** Near-duplicates are merged; verifiable claims are ordered by importance; the top `max_claims` go on.
 3. **Research each claim.** Google Fact Check matches (if a key is saved) are always added as sources. Then either
    the provider searches the web itself (sources are taken from the API's citation metadata), or UVT searches a
@@ -84,9 +91,11 @@ matching, Google quota ids and the presence of a retry delay.
 Transcript and evidence text are wrapped in tags and the prompts tell the model to treat them as data, since a video
 or a web page can contain text that looks like instructions.
 
-If provider web search fails for a claim (for example it is not enabled for the account), the engine switches to its
-own retrieval for the rest of the run and says so in the report. A single claim that cannot be researched is marked
-as such and does not stop the others.
+If provider web search is unavailable (HTTP 400/404, for example not enabled for the account) the engine switches to
+its own retrieval for the rest of the run; a temporary outage only moves that one claim. Either way the report says
+so. A claim that cannot be researched (including one the provider declines) is marked as such and the others
+continue, but after two claims in a row fail because every model failed, the remaining claims and the summary are
+skipped rather than retried for minutes. An authentication error stops the analysis at once.
 
 ## Rules that must not regress
 

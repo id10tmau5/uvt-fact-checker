@@ -21,7 +21,8 @@ import urllib.request
 USER_AGENT = "UVT-Fact-Checker/2 (+local research tool)"
 
 # Error categories ("kind"). RETRYABLE kinds are worth trying again on the same
-# model; NEXT_MODEL kinds mean this model will not work but another one might.
+# model. NOT_FOUND, QUOTA and BAD_REQUEST move straight to the next model; AUTH
+# and BLOCKED stop the call (see providers/base.py).
 AUTH = "auth"
 BAD_REQUEST = "bad_request"
 NOT_FOUND = "not_found"
@@ -34,7 +35,6 @@ BLOCKED = "blocked"
 EMPTY = "empty"
 
 RETRYABLE = frozenset({RATE_LIMIT, SERVER, TIMEOUT, NETWORK, EMPTY})
-NEXT_MODEL = frozenset({NOT_FOUND, QUOTA, BAD_REQUEST})
 
 _HARD_QUOTA_RE = re.compile(
     r"\b(credit balance|credits?|exceeded your current quota|quota exceeded|out of quota)\b",
@@ -47,6 +47,10 @@ _SOFT_LIMIT_RE = re.compile(
     r"\b(rate limit|rate_limit|ratelimit|per minute|perminute|temporar\w*|try again in|retry in|overloaded)\b",
     re.IGNORECASE,
 )
+
+
+_BAD_KEY_RE = re.compile(r"api[ _]key not valid|api_key_invalid|invalid api key|incorrect api key", re.IGNORECASE)
+_NO_CREDIT_RE = re.compile(r"credit balance is too low|insufficient (?:credit|balance|funds)", re.IGNORECASE)
 
 
 class ApiError(Exception):
@@ -130,9 +134,7 @@ def classify_rate_limit(text, retry_after):
 
 def classify_http(status, text, retry_after=None):
     """Map an HTTP status (plus the error text) to an ApiError kind."""
-    if status in (401,):
-        return AUTH
-    if status == 403:
+    if status in (401, 403):
         return AUTH
     if status == 404:
         return NOT_FOUND
@@ -144,6 +146,10 @@ def classify_http(status, text, retry_after=None):
         return SERVER
     if status == 402:
         return QUOTA
+    if status == 400 and _BAD_KEY_RE.search(text or ""):
+        return AUTH             # Gemini reports an invalid key as 400
+    if status == 400 and _NO_CREDIT_RE.search(text or ""):
+        return QUOTA            # Anthropic reports an empty balance as 400
     return BAD_REQUEST
 
 

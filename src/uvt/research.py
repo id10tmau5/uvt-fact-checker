@@ -17,6 +17,7 @@
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
 from . import console, factcheck, net, websearch
@@ -27,6 +28,7 @@ CONFIDENCE = ("High", "Medium", "Low")
 CHUNK_CHARS = 7000
 MAX_SOURCES_PER_CLAIM = 6
 MAX_NATIVE_SOURCES = 8
+MAX_CONSECUTIVE_FAILURES = 2
 PAGES_TO_READ = 3
 
 MODE_LABELS = {
@@ -51,7 +53,8 @@ EXTRACT_SYSTEM = (
     "claim. At most 12 claims. " + _UNTRUSTED_NOTE + "\n\n"
     "Reply with ONLY a JSON object, no prose:\n"
     '{"summary": "one sentence on what this part of the video says", "claims": [{"claim": "self-contained '
-    'statement", "quote": "short supporting words from the transcript", "timestamp": "m:ss or empty", '
+    'statement", "quote": "short supporting words from the transcript", "timestamp": "the [m:ss] marker just '
+    'before the quote, or empty if there are no markers", '
     '"type": "historical|scientific|medical|political|corporate|statistical|biographical|other", '
     '"importance": 1-5, "verifiable": true, "queries": ["web search query", "second query"]}]}'
 )
@@ -206,25 +209,67 @@ def _as_list(value):
 
 
 def _norm(text):
-    """Normalise a claim for duplicate detection."""
-    return re.sub(r"[^a-z0-9 ]+", "", text.lower()).strip()
+    """Normalise a claim for duplicate detection (works for any script, not only Latin)."""
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ]+", "", text.casefold())).strip()
 
 
 def dedupe_claims(claims):
     """Merge repeated claims, keeping the most important version of each."""
     kept = []
+    keys = []
     for claim in claims:
         key = _norm(claim["claim"])
         duplicate = None
-        for existing in kept:
-            if SequenceMatcher(None, key, _norm(existing["claim"])).ratio() >= 0.86:
-                duplicate = existing
-                break
+        if key:                                   # an empty key says nothing about similarity
+            for index, existing_key in enumerate(keys):
+                if not existing_key:
+                    continue
+                if key == existing_key:
+                    duplicate = kept[index]
+                    break
+                matcher = SequenceMatcher(None, key, existing_key)
+                if matcher.real_quick_ratio() >= 0.86 and matcher.quick_ratio() >= 0.86 and matcher.ratio() >= 0.86:
+                    duplicate = kept[index]
+                    break
         if duplicate is None:
             kept.append(claim)
+            keys.append(key)
         elif claim["importance"] > duplicate["importance"]:
             duplicate["importance"] = claim["importance"]
     return kept
+
+
+def _clean_timestamp(value):
+    """Keep a timestamp only when it looks like m:ss or h:mm:ss."""
+    text = str(value or "").strip().strip("[]")
+    return text if re.fullmatch(r"\d{1,3}:\d{2}(?::\d{2})?", text) else ""
+
+
+def _source_numbers(value):
+    """Return a model's 'sources' field as a list, whatever shape it arrived in."""
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    if isinstance(value, (int, float)):
+        return [value]
+    if isinstance(value, str):
+        return re.findall(r"\d+", value)
+    return []
+
+
+def marked_transcript(segments, fallback_text, every=30):
+    """Return the transcript with [m:ss] markers so claims can carry real timestamps."""
+    if not segments:
+        return fallback_text
+    parts = []
+    last_mark = None
+    for segment in segments:
+        start = int(segment.get("start") or 0)
+        if last_mark is None or start - last_mark >= every:
+            minutes, seconds = divmod(start, 60)
+            parts.append("[%d:%02d]" % (minutes, seconds))
+            last_mark = start
+        parts.append(str(segment.get("text") or "").strip())
+    return " ".join(part for part in parts if part)
 
 
 def normalise_claim(raw):
@@ -241,7 +286,7 @@ def normalise_claim(raw):
     return {
         "claim": plain(text, 400),
         "quote": plain(raw.get("quote"), 300),
-        "timestamp": str(raw.get("timestamp") or "").strip()[:8],
+        "timestamp": _clean_timestamp(raw.get("timestamp")),
         "type": str(raw.get("type") or "other").strip().lower()[:20],
         "importance": importance,
         "verifiable": raw.get("verifiable", True) is not False,
@@ -266,7 +311,7 @@ def normalise_verdict(raw, mode, source_count):
     for item in raw.get("evidence") or []:
         if isinstance(item, dict) and str(item.get("point") or "").strip():
             numbers = []
-            for number in item.get("sources") or []:
+            for number in _source_numbers(item.get("sources")):
                 try:
                     number = int(number)
                 except (TypeError, ValueError):
@@ -294,6 +339,8 @@ class ResearchEngine:
         self.warnings = []
         self.mode = self._choose_mode(settings.get("research_mode") or "auto")
         self._fallback_backends = [b for b in websearch.available_backends(settings, keystore) if b != self.mode]
+        self._page_cache = {}
+        self.failed_chunks = 0
 
     def _choose_mode(self, requested):
         """Pick where live evidence comes from."""
@@ -310,31 +357,60 @@ class ResearchEngine:
             return backends[0]
         return requested
 
+    # -- shared helpers ----------------------------------------------------
+    def _ask_json(self, system, user, purpose, web_search=False):
+        """Ask the model for a JSON object; retry once with more room if the reply is cut off or unparseable.
+
+        Returns (data or None, LLMResult). A None means the model answered but
+        not with usable JSON, which callers must treat as a failure, not as
+        "nothing found".
+        """
+        result = self.provider.generate(system, user, web_search=web_search, purpose=purpose)
+        data = parse_json_block(result.text)
+        if data is None:
+            reason = "was cut off at the length limit" if result.truncated else "was not valid JSON"
+            console.warn("The %s reply %s; asking once more with a larger limit." % (purpose, reason))
+            result = self.provider.generate(system, user, web_search=web_search, purpose=purpose, max_tokens=8192)
+            data = parse_json_block(result.text)
+        return data, result
+
+    def _warn(self, message):
+        """Record a warning for the report and show it once."""
+        if message not in self.warnings:
+            self.warnings.append(message)
+            console.warn(message)
+
     # -- stage 1: claims ---------------------------------------------------
-    def extract_claims(self, transcript):
-        """Extract claims from every chunk of the transcript."""
-        chunks = chunk_text(transcript)
+    def extract_claims(self, transcript, segments=None):
+        """Extract claims from every chunk of the (time-marked) transcript."""
+        chunks = chunk_text(marked_transcript(segments, transcript))
         claims = []
         summaries = []
         failures = 0
+        last_failure = None
         for index, chunk in enumerate(chunks, start=1):
             console.status("CLAIMS", "Reading transcript part %d of %d..." % (index, len(chunks)))
             user = "Transcript part %d of %d:\n<transcript>\n%s\n</transcript>" % (index, len(chunks), untrusted(chunk))
             try:
-                result = self.provider.generate(EXTRACT_SYSTEM, user, purpose="claim extraction")
+                data, _ = self._ask_json(EXTRACT_SYSTEM, user, "claim extraction")
             except AllModelsFailed as exc:
+                data, last_failure = None, exc
+                self._warn("Claims could not be extracted from transcript part %d (%s)." % (index, exc.last_error or exc))
+            else:
+                if data is None:
+                    self._warn("Transcript part %d could not be analysed: the model's reply was unusable." % index)
+            if data is None:
                 failures += 1
-                self.warnings.append("Claims could not be extracted from transcript part %d (%s)." % (index, exc.last_error or exc))
-                if failures == len(chunks):
-                    raise
                 continue
-            data = parse_json_block(result.text) or {}
             if data.get("summary"):
                 summaries.append(plain(data["summary"], 400))
             for raw in data.get("claims") or []:
                 claim = normalise_claim(raw)
                 if claim:
                     claims.append(claim)
+        if chunks and failures == len(chunks):
+            raise last_failure or AllModelsFailed("The model did not return usable claim data for any part of the transcript.")
+        self.failed_chunks = failures
         claims = dedupe_claims(claims)
         claims.sort(key=lambda item: (item["verifiable"], item["importance"]), reverse=True)
         console.ok("Found %d distinct claims in the transcript." % len(claims))
@@ -347,18 +423,28 @@ class ResearchEngine:
         if not key:
             return []
         base = (self.settings.get("base_urls") or {}).get("google_factcheck") or factcheck.DEFAULT_BASE
+        language = self.settings.get("factcheck_language") or ""
+        matches = []
         try:
-            return factcheck.search_claims(
-                claim["claim"], key, language=self.settings.get("factcheck_language") or "", base_url=base
-            )
+            # The full sentence rarely matches a published headline, so also try the short search query.
+            for query in [claim["claim"]] + claim["queries"][:1]:
+                matches = factcheck.search_claims(query, key, language=language, base_url=base)
+                if matches:
+                    break
         except net.ApiError as exc:
-            message = "Google Fact Check lookup failed (%s); continuing without it." % exc
-            if message not in self.warnings:
-                self.warnings.append(message)
-                console.warn(message)
+            self._warn("Google Fact Check lookup failed (%s); continuing without it." % exc)
             if exc.kind == net.AUTH:
                 self.keystore = _WithoutKey(self.keystore, "google_factcheck")    # do not retry a rejected key
             return []
+        if matches:
+            console.status("FACTCHECK", "%d published fact check(s) match this claim." % len(matches))
+        return matches
+
+    def _page_excerpt(self, url, claim_text, allow_private):
+        """Return the relevant part of a page, downloading each page only once per run."""
+        if url not in self._page_cache:
+            self._page_cache[url] = websearch.fetch_page_text(url, allow_private=allow_private)
+        return websearch.relevant_excerpt(self._page_cache[url], claim_text)
 
     def _search_sources(self, claim, backend):
         """Search one backend for a claim and return up to six ranked sources."""
@@ -371,35 +457,37 @@ class ResearchEngine:
                     seen.add(row["url"])
                     rows.append(row)
         rows = websearch.rank_results(rows)[:MAX_SOURCES_PER_CLAIM]
-        if self.settings.get("fetch_pages", True):
+        if rows and self.settings.get("fetch_pages", True):
             allow_private = bool((self.settings.get("base_urls") or {}).get("allow_private_pages"))
-            for row in rows[:PAGES_TO_READ]:
-                page = websearch.fetch_page_text(row["url"], allow_private=allow_private)
-                excerpt = websearch.relevant_excerpt(page, claim["claim"])
+            top = rows[:PAGES_TO_READ]
+            with ThreadPoolExecutor(max_workers=len(top)) as pool:
+                excerpts = list(pool.map(lambda row: self._page_excerpt(row["url"], claim["claim"], allow_private), top))
+            for row, excerpt in zip(top, excerpts):
                 if excerpt:
                     row["excerpt"] = excerpt
         return rows
 
-    def _gather_external(self, claim):
+    def _gather_external(self, claim, first_backend):
         """Try the chosen backend, then the other configured ones."""
-        for backend in [self.mode] + self._fallback_backends:
+        order = [first_backend] + [b for b in self._fallback_backends if b != first_backend]
+        for backend in order:
             if backend not in websearch.BACKENDS:
                 continue
             try:
-                rows = self._search_sources(claim, backend)
+                with console.Ticker("SEARCH", "Searching %s and reading sources" % MODE_LABELS[backend]):
+                    rows = self._search_sources(claim, backend)
             except (net.ApiError, ValueError) as exc:
-                message = "%s search failed (%s)." % (MODE_LABELS[backend], exc)
-                if message not in self.warnings:
-                    self.warnings.append(message)
-                    console.warn(message)
+                self._warn("%s search failed (%s)." % (MODE_LABELS[backend], exc))
                 continue
             if rows:
+                console.status("SEARCH", "%d source(s) found." % len(rows))
                 return rows, backend
-        return [], self.mode
+        console.status("SEARCH", "No sources were found for this claim.")
+        return [], first_backend
 
     @staticmethod
-    def _evidence_block(sources, matches):
-        """Format numbered sources (and fact-check matches) for the verdict prompt."""
+    def _evidence_block(sources):
+        """Format numbered sources for the verdict prompt."""
         lines = []
         for number, source in enumerate(sources, start=1):
             lines.append(
@@ -421,7 +509,9 @@ class ResearchEngine:
         """Research one claim and attach verdict, evidence and sources to it."""
         matches = self._factcheck_matches(claim)
         sources = []
+        seen = set()
         for match in matches:
+            seen.add(match["url"])
             sources.append(
                 {
                     "url": match["url"],
@@ -436,48 +526,55 @@ class ResearchEngine:
         if claim["quote"]:
             user += "\nWords used in the video: \"%s\"" % claim["quote"]
 
+        data = result = None
         if self.mode == "native":
+            native_user = user
             if sources:
-                user += "\n\nPublished fact checks already found:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources, matches)
+                native_user += "\n\nPublished fact checks already found:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources)
             try:
-                result = self.provider.generate(VERDICT_SYSTEM_NATIVE, user, web_search=True, purpose="claim research")
+                data, result = self._ask_json(VERDICT_SYSTEM_NATIVE, native_user, "claim research", web_search=True)
                 for cite in result.citations[:MAX_NATIVE_SOURCES]:
-                    if cite["url"] not in [s["url"] for s in sources]:
+                    if cite["url"] not in seen:
+                        seen.add(cite["url"])
                         sources.append({"url": cite["url"], "title": cite.get("title") or "", "date": cite.get("date") or "",
                                         "tier": websearch.source_tier(cite["url"])})
             except AllModelsFailed as exc:
-                # e.g. web search not enabled for this key: fall back to our own retrieval for the rest of the run.
-                message = "%s web search failed (%s); switching to %s." % (
-                    self.provider.label, exc.last_error or exc, MODE_LABELS[self._fallback_backends[0]])
-                self.warnings.append(message)
-                console.warn(message)
-                self.mode = used_mode = self._fallback_backends[0]
-                self._fallback_backends = self._fallback_backends[1:]
+                kind = getattr(exc.last_error, "kind", "")
+                used_mode = self._fallback_backends[0]
+                if kind in (net.BAD_REQUEST, net.NOT_FOUND):
+                    # e.g. web search is not enabled for this key: it will not work for later claims either.
+                    self._warn("%s web search is not available (%s); using %s for this run." % (
+                        self.provider.label, exc.last_error or exc, MODE_LABELS[used_mode]))
+                    self.mode = used_mode
+                    self._fallback_backends = self._fallback_backends[1:]
+                else:
+                    # A temporary outage: use our own retrieval for this claim only.
+                    self._warn("%s web search failed for claim %s (%s); %s was used for that claim." % (
+                        self.provider.label, claim.get("id", "?"), exc.last_error or exc, MODE_LABELS[used_mode]))
                 result = None
-        else:
-            result = None
 
         if result is None and used_mode in websearch.BACKENDS:
-            found, used_mode = self._gather_external(claim)
+            found, used_mode = self._gather_external(claim, used_mode)
             for row in found:
-                if row["url"] not in [s["url"] for s in sources]:
+                if row["url"] not in seen:
+                    seen.add(row["url"])
                     row["tier"] = websearch.source_tier(row["url"])
                     sources.append(row)
             sources = sources[: MAX_SOURCES_PER_CLAIM + len(matches)]
-            user += "\n\nEvidence:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources, matches)
-            result = self.provider.generate(VERDICT_SYSTEM_EVIDENCE, user, purpose="claim verdict")
+            evidence_user = user + "\n\nEvidence:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources)
+            data, result = self._ask_json(VERDICT_SYSTEM_EVIDENCE, evidence_user, "claim verdict")
         elif result is None:
-            result = self.provider.generate(VERDICT_SYSTEM_NONE, user, purpose="claim verdict")
+            data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict")
 
-        verdict = normalise_verdict(parse_json_block(result.text), used_mode, len(sources))
+        if data is None:
+            raise ValueError("the model's verdict was not usable JSON")
+        verdict = normalise_verdict(data, used_mode, len(sources))
         if used_mode == "native":
             for item in verdict["evidence"]:
                 item["sources"] = []        # native citations are not numbered by the model
         claim.update(verdict)
         claim["sources"] = sources
         claim["factchecks"] = matches
-        claim["mode"] = used_mode
-        claim["model"] = result.model
         return claim
 
     # -- stage 3: synthesis ------------------------------------------------
@@ -491,8 +588,9 @@ class ResearchEngine:
         excerpt = transcript if len(transcript) <= 12000 else transcript[:8000] + "\n[...]\n" + transcript[-4000:]
         user = "Researched claims:\n%s\n\nSummaries of each part of the video:\n%s\n\n<transcript>\n%s\n</transcript>" % (
             "\n\n".join(lines) or "(no checkable claims were found)", "\n".join("- " + s for s in summaries) or "(none)", untrusted(excerpt))
-        result = self.provider.generate(SYNTH_SYSTEM, user, purpose="report synthesis")
-        data = parse_json_block(result.text) or {}
+        data, _ = self._ask_json(SYNTH_SYSTEM, user, "report synthesis")
+        if data is None:
+            raise ValueError("the model's summary was not usable JSON")
         rhetoric = []
         for item in data.get("rhetoric") or []:
             if isinstance(item, dict) and str(item.get("technique") or "").strip():
@@ -509,43 +607,74 @@ class ResearchEngine:
         }
 
     # -- orchestration -----------------------------------------------------
-    def run(self, transcript):
+    @staticmethod
+    def _mark_failed(claim, finding):
+        """Record that a claim could not be researched."""
+        claim.update({"verdict": "UNVERIFIABLE", "confidence": "Low", "evidence": [], "context": "", "finding": finding,
+                      "sources": [], "factchecks": [], "failed": True})
+
+    def run(self, transcript, segments=None):
         """Run every stage and return the structured result for the report."""
         for warning in self.warnings:
             console.warn(warning)
         console.status("RESEARCH", "Evidence source: %s" % MODE_LABELS[self.mode])
-        claims, summaries = self.extract_claims(transcript)
+        claims, summaries = self.extract_claims(transcript, segments)
         max_claims = int(self.settings.get("max_claims") or 8)
         chosen = [c for c in claims if c["verifiable"]][:max_claims]
         skipped = len(claims) - len(chosen)
+        failed = 0
+        consecutive = 0
         for number, claim in enumerate(chosen, start=1):
             claim["id"] = number
+            if consecutive >= MAX_CONSECUTIVE_FAILURES:
+                # The provider is evidently down: do not burn minutes of retries on every remaining claim.
+                self._mark_failed(claim, "This claim was not researched because the AI provider stopped responding.")
+                failed += 1
+                continue
             console.status("RESEARCH", "Claim %d of %d: %s" % (number, len(chosen), claim["claim"]))
             try:
                 self.research_claim(claim)
+                consecutive = 0
                 console.ok("Claim %d: %s (%s confidence, %d sources)." % (
                     number, claim["verdict"], claim["confidence"], len(claim["sources"])))
-            except AllModelsFailed as exc:
-                last = exc.last_error
-                if last is not None and last.kind in (net.AUTH, net.BLOCKED):
+                continue
+            except net.ApiError as exc:
+                if exc.kind == net.AUTH:
                     raise
-                claim.update({"verdict": "UNVERIFIABLE", "confidence": "Low", "evidence": [], "context": "",
-                              "finding": "This claim could not be researched because the AI request failed (%s)." % (last or exc),
-                              "sources": [], "factchecks": [], "mode": self.mode, "model": "", "error": True})
-                self.warnings.append("Claim %d could not be researched (%s)." % (number, last or exc))
-        try:
-            synthesis = self.synthesise(chosen, summaries, transcript)
-        except AllModelsFailed as exc:
-            if exc.last_error is not None and exc.last_error.kind in (net.AUTH, net.BLOCKED):
-                raise
-            self.warnings.append("The overall summary could not be written (%s)." % (exc.last_error or exc))
-            synthesis = {}
+                # A safety block applies to this claim only; it is reported, never worked around.
+                reason = "the provider declined to analyse it" if exc.kind == net.BLOCKED else str(exc)
+            except AllModelsFailed as exc:
+                reason = str(exc.last_error or exc)
+                consecutive += 1
+            except Exception as exc:            # one malformed reply must not discard the other verdicts
+                console.debug_exception("claim %d" % number)
+                reason = "%s: %s" % (exc.__class__.__name__, exc)
+            failed += 1
+            self._mark_failed(claim, "This claim could not be researched (%s)." % reason)
+            self._warn("Claim %d could not be researched (%s)." % (number, reason))
+        synthesis = {}
+        if consecutive >= MAX_CONSECUTIVE_FAILURES:
+            self._warn("The overall summary was not written because the AI provider stopped responding.")
+        else:
+            try:
+                synthesis = self.synthesise(chosen, summaries, transcript)
+            except net.ApiError as exc:
+                if exc.kind == net.AUTH:
+                    raise
+                self._warn("The overall summary could not be written (%s)." % exc)
+            except (AllModelsFailed, ValueError) as exc:
+                self._warn("The overall summary could not be written (%s)." % (getattr(exc, "last_error", None) or exc))
+        if self.failed_chunks:
+            self._warn("%d part(s) of the transcript could not be analysed for claims." % self.failed_chunks)
         return {
             "mode": self.mode,
             "mode_label": MODE_LABELS[self.mode],
             "claims": chosen,
             "skipped_claims": skipped,
+            "failed_claims": failed,
+            "failed_chunks": self.failed_chunks,
             "synthesis": synthesis,
+            "incomplete": bool(failed or self.failed_chunks or not synthesis),
             "warnings": list(dict.fromkeys(self.warnings)),
             "grounded": self.mode != "none",
         }

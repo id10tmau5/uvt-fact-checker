@@ -17,25 +17,9 @@ import shutil
 import time
 
 from . import console, env, media, net, notify, providers, report, settings as settings_mod, transcribe
+from .exitcodes import EXIT_OK, EXIT_PARTIAL, EXIT_SOURCE, EXIT_TRANSCRIBE
 from .research import MODE_LABELS, ResearchEngine
 
-EXIT_OK = 0
-EXIT_ERROR = 1
-EXIT_PARTIAL = 2
-EXIT_SOURCE = 3
-EXIT_TRANSCRIBE = 4
-EXIT_DEPENDENCY = 5
-EXIT_INTERRUPTED = 130
-
-EXIT_MEANINGS = {
-    EXIT_OK: "complete report",
-    EXIT_ERROR: "usage or unexpected error",
-    EXIT_PARTIAL: "transcript saved, AI analysis failed",
-    EXIT_SOURCE: "the video or file could not be read",
-    EXIT_TRANSCRIBE: "transcription failed",
-    EXIT_DEPENDENCY: "a required dependency is missing",
-    EXIT_INTERRUPTED: "cancelled by the user",
-}
 
 
 class JobOptions:
@@ -98,7 +82,7 @@ def export_report(path, settings):
         return ""
 
 
-def run_analysis(options, settings, keystore, transcript):
+def run_analysis(options, settings, keystore, transcript, segments=None):
     """Run the research engine. Return (research, audit, mode_label, failure_note)."""
     if options.analysis_blocker:
         return None, {}, "", "**AI analysis did not run.** %s The transcript was still generated." % options.analysis_blocker
@@ -110,7 +94,7 @@ def run_analysis(options, settings, keystore, transcript):
     engine = None
     try:
         engine = ResearchEngine(provider, settings, keystore)
-        research = engine.run(transcript)
+        research = engine.run(transcript, segments)
         return research, provider.audit(), research["mode_label"], ""
     except providers.AllModelsFailed as exc:
         reason = str(exc.last_error or exc)
@@ -158,13 +142,15 @@ def run_job(options, settings, keystore):
         research, audit, mode_label, failure_note = None, {}, "", ""
         if options.provider_id != "none":
             console.section("Fact-check research")
-            research, audit, mode_label, failure_note = run_analysis(options, settings, keystore, spoken["text"])
+            research, audit, mode_label, failure_note = run_analysis(options, settings, keystore, spoken["text"], spoken["segments"])
         analysis_failed = options.provider_id != "none" and research is None
+        # Some claims or the summary failed: the report is useful but must not be called complete.
+        analysis_incomplete = research is not None and bool(research.get("incomplete"))
 
         console.section("Report")
-        if research is not None:
+        if research is not None and not analysis_incomplete:
             status = report.STATUS_COMPLETE
-        elif analysis_failed:
+        elif analysis_failed or analysis_incomplete:
             status = report.STATUS_PARTIAL
         else:
             status = report.STATUS_TRANSCRIPT_ONLY
@@ -188,6 +174,8 @@ def run_job(options, settings, keystore):
         name = os.path.basename(path)
         if analysis_failed:
             title, body, code = "UVT Partial Success", "Transcript saved, but AI analysis failed: %s" % name, EXIT_PARTIAL
+        elif analysis_incomplete:
+            title, body, code = "UVT Partial Success", "Report saved, but parts of the analysis failed: %s" % name, EXIT_PARTIAL
         else:
             title, body, code = "UVT Complete", "Report saved: %s" % name, EXIT_OK
         notify.notify(title, body, exported or path)

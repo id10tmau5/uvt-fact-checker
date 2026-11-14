@@ -106,6 +106,8 @@ def write_launcher():
     folder = bin_dir()
     if env.IS_WINDOWS:
         path = os.path.join(folder, "uvt.cmd")
+        if os.path.exists(path) and not _is_ours(path):
+            console.warn("An unrelated uvt.cmd was found; it was kept as %s" % _backup(path))
         # cmd.exe reads batch files in the OEM code page: switch to UTF-8 so non-ASCII
         # profile paths survive, and double any % so it is not taken as a variable.
         body = "@echo off\r\nchcp 65001 >nul\r\n%s\r\n\"%s\" \"%s\" %%*\r\n" % (
@@ -114,6 +116,8 @@ def write_launcher():
         _write(path, body, newline="")
         return path
     path = os.path.join(folder, "uvt")
+    if os.path.exists(path) and not _is_ours(path):
+        console.warn("An unrelated 'uvt' command was found; it was kept as %s" % _backup(path))
     shebang = TERMUX_BASH if env.IS_TERMUX else "#!/usr/bin/env bash"
     body = "%s\n%s\nexec %s %s \"$@\"\n" % (
         shebang, header("uvt", "Starts UVT Fact Checker.", "bash, Python 3.9+", args[0]), _sh_quote(python), _sh_quote(args[0]))
@@ -233,6 +237,8 @@ def write_termux_hooks(launcher, force=False):
     notes.append("Widget shortcut: %s" % quick)
 
     web = os.path.join(shortcuts, "UVT_Web_UI.sh")
+    if os.path.exists(web) and not _is_ours(web):
+        notes.append("Previous shortcut saved as %s" % _backup(web))
     _write(web, WEB_UI_SCRIPT.format(
         shebang=TERMUX_BASH, uvt=_sh_quote(launcher),
         header=header("UVT_Web_UI.sh", "Termux:Widget launcher: starts the UVT web interface.", "Termux, Termux:Widget", launcher)),

@@ -46,16 +46,21 @@ class AppState:
         self.token = token
         self.host = host
         self.lock = threading.Lock()
-        self.job = {"id": 0, "status": "idle", "log": [], "result": None, "source": ""}
+        self.job = {"id": 0, "status": "idle", "log": [], "base": 0, "result": None, "source": ""}
         self.server = None
+        self.worker = None
 
     def log_sink(self, tag, message):
         """Receive console lines while a job runs."""
+        if tag == "DEBUG":
+            return          # includes this server's own access log; it would flood the job log
         with self.lock:
             if self.job["status"] == "running":
                 self.job["log"].append([tag, message])
-                if len(self.job["log"]) > MAX_LOG_LINES:
-                    del self.job["log"][: len(self.job["log"]) - MAX_LOG_LINES]
+                extra = len(self.job["log"]) - MAX_LOG_LINES
+                if extra > 0:
+                    del self.job["log"][:extra]
+                    self.job["base"] += extra       # keep line numbers stable for the page's "since"
 
 
 def list_reports():
@@ -130,7 +135,7 @@ def start_job(state, payload):
     with state.lock:
         if state.job["status"] == "running":
             return 409, {"error": "A job is already running. Wait for it to finish."}
-        state.job = {"id": state.job["id"] + 1, "status": "running", "log": [], "result": None, "source": source}
+        state.job = {"id": state.job["id"] + 1, "status": "running", "log": [], "base": 0, "result": None, "source": source}
         job_id = state.job["id"]
     blocker = ""
     if provider_id != "none" and state.keystore is None:
@@ -148,14 +153,20 @@ def start_job(state, payload):
             console.debug_exception("web job")
             outcome = {"exit_code": 1, "status": "failed", "message": "%s: %s" % (exc.__class__.__name__, exc), "report": ""}
         uploads = os.path.join(env.temp_root(), "uploads") + os.sep
-        if os.path.abspath(source).startswith(uploads) and os.path.isfile(source):
-            os.remove(source)                       # uploaded copies are only needed for their own job
+        try:
+            if os.path.abspath(source).startswith(uploads) and os.path.isfile(source):
+                os.remove(source)                   # uploaded copies are only needed for their own job
+        except OSError:
+            pass                                    # a locked file must not leave the job stuck as "running"
         with state.lock:
             if state.job["id"] == job_id:
                 state.job["result"] = outcome
                 state.job["status"] = "done"
 
-    threading.Thread(target=worker, name="uvt-job", daemon=True).start()
+    # Not a daemon thread: if the server stops, the job still finishes and cleans up
+    # (working folder, uploaded file, Android wake lock).
+    state.worker = threading.Thread(target=worker, name="uvt-job", daemon=False)   # explicit: request threads are daemons and it would inherit that
+    state.worker.start()
     return 200, {"job": job_id}
 
 
@@ -262,8 +273,9 @@ class Handler(BaseHTTPRequestHandler):
                 since = 0
             with self.state.lock:
                 job = self.state.job
+                offset = max(0, since - job["base"])
                 body = {"id": job["id"], "status": job["status"], "source": job["source"], "result": job["result"],
-                        "log": job["log"][since:], "next": len(job["log"])}
+                        "log": job["log"][offset:], "next": job["base"] + len(job["log"])}
             return self._send(200, body)
         if parsed.path == "/api/reports":
             return self._send(200, {"reports": list_reports()})
@@ -306,6 +318,10 @@ class Handler(BaseHTTPRequestHandler):
             os.remove(path)
             return self._send(200, {"ok": True})
         if parsed.path == "/api/shutdown":
+            with self.state.lock:
+                busy = self.state.job["status"] == "running"
+            if busy:
+                return self._send(409, {"error": "A check is still running. Wait for it to finish, then stop the web interface."})
             self._send(200, {"ok": True})
             threading.Thread(target=self.state.server.shutdown, daemon=True).start()
             return None
@@ -430,7 +446,16 @@ def serve(host, port, keystore, open_browser=True):
     except KeyboardInterrupt:
         pass
     finally:
-        console.remove_sink(state.log_sink)
         server.server_close()
+        worker = state.worker
+        if worker is not None and worker.is_alive():
+            console.info("A check is still running; waiting for it to finish (Ctrl+C again to abandon it)...")
+            try:
+                worker.join()
+            except KeyboardInterrupt:
+                notify.wake_lock(False)
+                console.warn("The running check was abandoned.")
+                os._exit(130)
+        console.remove_sink(state.log_sink)
     console.info("Web interface stopped.")
     return 0

@@ -77,7 +77,10 @@ confirm() {
     if [[ "$ASSUME_YES" -eq 1 || "$DRY_RUN" -eq 1 ]]; then
         return 0
     fi
-    read -r -p "$1 [Y/n]: " answer || true
+    if ! read -r -p "$1 [Y/n]: " answer; then
+        say "INFO" "No answer could be read (not a terminal). Re-run with --yes to install without asking."
+        return 1
+    fi
     [[ -z "$answer" || "$answer" =~ ^[Yy] ]]
 }
 

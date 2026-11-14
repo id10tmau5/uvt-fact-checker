@@ -29,7 +29,6 @@ class ClassifyTests(unittest.TestCase):
             self.assertIn(kind, net.RETRYABLE)
         for kind in (net.AUTH, net.BLOCKED):
             self.assertNotIn(kind, net.RETRYABLE)
-            self.assertNotIn(kind, net.NEXT_MODEL)
 
     def test_gemini_daily_quota_is_hard_even_though_it_contains_generate(self):
         # v1 looked for the substring "rate", which is inside "generate", so this was never detected.
@@ -45,6 +44,11 @@ class ClassifyTests(unittest.TestCase):
 
     def test_openai_insufficient_quota_is_hard(self):
         self.assertEqual(net.classify_http(429, "insufficient_quota | You exceeded your current quota"), net.QUOTA)
+
+    def test_400s_that_are_really_key_or_credit_problems(self):
+        self.assertEqual(net.classify_http(400, "INVALID_ARGUMENT | API key not valid. Please pass a valid API key."), net.AUTH)
+        self.assertEqual(net.classify_http(400, "invalid_request_error | Your credit balance is too low to access the API."), net.QUOTA)
+        self.assertEqual(net.classify_http(400, "Unsupported parameter: tools"), net.BAD_REQUEST)
 
     def test_plain_rate_limit_is_retryable(self):
         self.assertEqual(net.classify_http(429, "rate_limit_error | Rate limit reached for requests"), net.RATE_LIMIT)

@@ -33,11 +33,6 @@ def set_debug(enabled, log_path=None):
     _log_path = log_path
 
 
-def is_debug():
-    """Return True when --debug is active."""
-    return _debug
-
-
 def add_sink(callback):
     """Mirror every status line to callback(tag, message)."""
     with _lock:

@@ -6,7 +6,7 @@
 #                     Tavily and a keyless DuckDuckGo fallback, plus a page
 #                     reader that pulls the passages most relevant to a claim
 #                     and a source-quality ranking (official > academic >
-#                     fact-check > news > reference > other > social).
+#                     news > reference > fact-check > other > social).
 #  Requirements     : Python 3.9+ (standard library only)
 #  Associated Files : net.py, research.py
 # ==============================================================================
@@ -32,7 +32,7 @@ BACKEND_LABELS = {
     "duckduckgo": "DuckDuckGo (keyless fallback)",
 }
 
-TIER_ORDER = ("official", "academic", "fact-check", "news", "reference", "other", "social")
+TIER_ORDER = ("official", "academic", "news", "reference", "fact-check", "other", "social")
 _TIER_DOMAINS = {
     "official": ("who.int", "europa.eu", "un.org", "sec.gov", "justice.gov", "congress.gov", "parliament.uk", "gov.uk"),
     "academic": ("nih.gov", "nature.com", "science.org", "thelancet.com", "nejm.org", "jamanetwork.com", "bmj.com",

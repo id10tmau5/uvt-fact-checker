@@ -21,6 +21,7 @@ import subprocess
 import sys
 
 from . import console, env
+from .exitcodes import EXIT_DEPENDENCY, EXIT_OK
 
 PY_MODULES = (
     ("yt_dlp", "yt-dlp"),
@@ -133,6 +134,83 @@ def run_plan(commands, notes, assume_yes=False):
     return all_ok
 
 
+HEAVY_MODULES = ("numpy", "torch", "whisper", "yt_dlp")
+
+
+def _import_stamp():
+    """Return a fingerprint of the interpreter and the heavy packages on disk."""
+    parts = [sys.version, sys.executable]
+    for module in HEAVY_MODULES:
+        try:
+            spec = importlib.util.find_spec(module)
+            origin = spec.origin if spec else ""
+            parts.append("%s:%s:%s" % (module, origin, int(os.path.getmtime(origin)) if origin and os.path.exists(origin) else 0))
+        except (ImportError, ValueError, OSError):
+            parts.append(module + ":?")
+    return "|".join(parts)
+
+
+def _stamp_path():
+    """Return where the last successful import check is remembered."""
+    return os.path.join(env.config_dir(), "import_check.txt")
+
+
+def _forget_import_check():
+    """Force the next job to re-run the real import check."""
+    try:
+        os.remove(_stamp_path())
+    except OSError:
+        pass
+
+
+def import_check():
+    """Really import the heavy modules; return a list of 'module: error' strings.
+
+    This is what catches a package that is on disk but broken, for example
+    after a Termux Python upgrade. It is run in a child process by
+    _import_check_problems() so a hard crash cannot take UVT down with it.
+    """
+    problems = []
+    for module in HEAVY_MODULES:
+        try:
+            importlib.import_module(module)
+        except Exception as exc:
+            problems.append("%s: %s: %s" % (module, exc.__class__.__name__, exc))
+    return problems
+
+
+def _import_check_problems():
+    """Run the real import check once per environment change (result is cached)."""
+    stamp = _import_stamp()
+    try:
+        with open(_stamp_path(), "r", encoding="utf-8") as handle:
+            if handle.read() == stamp:
+                return []
+    except OSError:
+        pass
+    console.status("INIT", "Checking that Whisper and PyTorch load (only after an install or upgrade)...")
+    try:
+        from . import integrate
+
+        python, target = integrate.app_target()
+        child = subprocess.run([python] + target + ["--import-check"], capture_output=True, text=True, timeout=600)
+        problems = [line.strip() for line in child.stdout.splitlines() if line.startswith("IMPORT-FAIL ")]
+        problems = [line[len("IMPORT-FAIL "):] for line in problems]
+        if child.returncode != 0 and not problems:
+            problems = ["the import check crashed (exit code %s)" % child.returncode]
+    except (OSError, subprocess.SubprocessError) as exc:
+        console.debug("import check could not run: %s" % exc)
+        return []           # cannot check; the job itself will report any failure
+    if not problems:
+        try:
+            env.ensure_private_dir(env.config_dir())
+            with open(_stamp_path(), "w", encoding="utf-8") as handle:
+                handle.write(stamp)
+        except OSError:
+            pass
+    return problems
+
+
 def ensure_ready(assume_yes=False):
     """Make sure a job can run; offer to install what is missing.
 
@@ -141,8 +219,12 @@ def ensure_ready(assume_yes=False):
     """
     problems = missing(check(deep=False))
     if not problems:
-        return True
-    console.status("INIT", "Missing dependencies: %s" % ", ".join(problems))
+        problems = _import_check_problems()
+        if not problems:
+            return True
+        console.status("INIT", "Installed but not working: %s" % "; ".join(problems))
+    else:
+        console.status("INIT", "Missing dependencies: %s" % ", ".join(problems))
     if os.environ.get("UVT_BOOTSTRAPPED") == "1":
         console.error("Dependencies are still missing after installation. Run 'uvt --doctor' for details.")
         return False
@@ -186,9 +268,9 @@ def doctor():
     problems = missing(results)
     if problems:
         console.warn("Problems found: %s. Run 'uvt --repair' to fix them." % ", ".join(problems))
-        return 5
+        return EXIT_DEPENDENCY
     console.ok("Everything UVT needs is installed and importable.")
-    return 0
+    return EXIT_OK
 
 
 def repair(assume_yes=False):
@@ -196,11 +278,18 @@ def repair(assume_yes=False):
     console.section("UVT Repair")
     console.info("Saved API keys, settings and reports are NOT touched (use --reset for that).")
     commands, notes = repair_plan(force=True)
+    if not commands:
+        # Nothing UVT may reinstall here (OS-managed Python): say so instead of claiming success.
+        for note in notes:
+            console.status("INIT", note)
+        console.error("Nothing was repaired.")
+        return EXIT_DEPENDENCY
     commands.insert(0, _pip("cache", "purge"))
     ok = run_plan(commands, notes, assume_yes=assume_yes)
     if ok:
+        _forget_import_check()
         console.ok("Repair finished.")
-    return 0 if ok else 5
+    return EXIT_OK if ok else EXIT_DEPENDENCY
 
 
 def update(assume_yes=False):
@@ -208,11 +297,11 @@ def update(assume_yes=False):
     console.section("UVT Update")
     if not (env.IS_TERMUX or env.IS_WINDOWS or env.in_virtualenv()):
         console.warn("This Python is managed by the operating system. Re-run install.sh to update UVT's environment.")
-        return 5
+        return EXIT_DEPENDENCY
     ok = run_plan([_pip("install", "--upgrade", "yt-dlp")], [], assume_yes=assume_yes)
     if ok:
         console.ok("yt-dlp is up to date.")
-    return 0 if ok else 5
+    return EXIT_OK if ok else EXIT_DEPENDENCY
 
 
 def clear_cache(assume_yes=False):
@@ -230,4 +319,4 @@ def clear_cache(assume_yes=False):
         console.info("No Whisper cache found.")
     if console.confirm("Also purge pip's download cache?", assume_yes=assume_yes):
         subprocess.run(_pip("cache", "purge"))
-    return 0
+    return EXIT_OK

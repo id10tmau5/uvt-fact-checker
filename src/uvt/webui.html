@@ -16,6 +16,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UVT Fact Checker</title>
+<link rel="icon" href="data:,">
 <style>
 :root{--bg:#f4f5f7;--card:#fff;--ink:#1b1f24;--muted:#5b6470;--line:#d9dde3;--accent:#0b6bcb;--accent-ink:#fff;--ok:#1a7f4b;--warn:#9a6700;--bad:#c62828;--code:#eef1f4}
 @media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1b2026;--ink:#e7eaee;--muted:#9aa4b1;--line:#2e353e;--accent:#4c9ff0;--accent-ink:#06121f;--ok:#4cc38a;--warn:#e3b341;--bad:#ff7b72;--code:#242b33}}
@@ -259,17 +260,21 @@ a{color:var(--accent)}
     });
   }
   function renderKeys() {
-    var rows = state.providers.filter(function (p) { return p.needs_key; }).concat(state.services), table = $("keys");
+    var rows = state.providers.filter(function (p) { return p.needs_key; }).concat(state.services), table = $("keys"), typed = {};
+    // A refresh must not wipe a key the user is in the middle of typing.
+    table.querySelectorAll("tr").forEach(function (tr) { var box = tr.querySelector("input"); if (box && box.value) { typed[tr.dataset.key] = box.value; } });
     table.innerHTML = "";
     if (state.keys_locked) { setMsg($("keymsg"), "The key store is locked or unreadable. Fix it with 'uvt --keys' in a terminal.", "bad"); }
     rows.forEach(function (k) {
       var tr = document.createElement("tr");
+      tr.dataset.key = k.id;
       tr.innerHTML = "<td>" + esc(k.label) + '<span class="badge ' + (k.has_key ? "on" : "") + '">' + (k.has_key ? "saved" : "none") + "</span></td>" +
         '<td class="grow"><input type="password" autocomplete="off" placeholder="paste new key"></td><td><button class="plain">Save</button></td>';
+      if (typed[k.id]) { tr.querySelector("input").value = typed[k.id]; }
       tr.querySelector("button").addEventListener("click", function () {
         var value = tr.querySelector("input").value;
         if (!value && !confirm("Remove the saved key for " + k.label + "?")) { return; }
-        api("/api/keys", "POST", { name: k.id, value: value }).then(function () { setMsg($("keymsg"), "Saved.", "ok"); return loadState(); })
+        api("/api/keys", "POST", { name: k.id, value: value }).then(function () { tr.querySelector("input").value = ""; setMsg($("keymsg"), "Saved.", "ok"); return loadState(); })
           .catch(function (e) { setMsg($("keymsg"), e.message, "bad"); });
       });
       table.appendChild(tr);

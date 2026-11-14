@@ -90,6 +90,7 @@ class Provider:
         self.attempts = []        # audit trail: {"model", "outcome"}
         self.models_used = []     # models that actually produced content
         self._candidates = None
+        self._last_dead_error = None
         self.inventory_time = ""
 
     # -- to be provided by subclasses ---------------------------------------
@@ -157,6 +158,12 @@ class Provider:
             self._candidates.remove(model)
             self._candidates.insert(0, model)
 
+    def _retire(self, model, error):
+        """Stop offering a model that is out of quota or does not exist for the rest of the run."""
+        if self._candidates and model in self._candidates:
+            self._candidates.remove(model)
+        self._last_dead_error = error
+
     def _record(self, model, outcome):
         """Add one entry to the audit trail (consecutive duplicates are merged)."""
         if self.attempts and self.attempts[-1]["model"] == model and self.attempts[-1]["outcome"] == outcome:
@@ -172,12 +179,22 @@ class Provider:
         provider's safeguards.
         """
         models = self.candidates()[:MAX_MODELS_PER_CALL]
-        last_error = None
+        last_error = self._last_dead_error
+        if not models:
+            raise AllModelsFailed("No %s model is available any more. Last error: %s" % (self.label, last_error), last_error=last_error)
         for index, model in enumerate(models):
             for attempt in range(1, MAX_ATTEMPTS_PER_MODEL + 1):
                 try:
                     with console.Ticker("AI", "%s: waiting for %s" % (purpose.capitalize(), model)):
-                        result = self.call(model, system, user, web_search=web_search, max_tokens=max_tokens)
+                        try:
+                            result = self.call(model, system, user, web_search=web_search, max_tokens=max_tokens)
+                        except net.ApiError:
+                            raise
+                        except Exception as exc:
+                            # A 200 reply in an unexpected shape: treat like a server fault so it is retried and audited.
+                            console.debug_exception("provider call")
+                            raise net.ApiError(net.SERVER, "%s sent a reply UVT could not read (%s: %s)." % (
+                                model, exc.__class__.__name__, exc))
                     if not (result.text or "").strip():
                         raise net.ApiError(net.EMPTY, "%s returned an empty response." % model)
                     self._record(model, "success")
@@ -200,6 +217,8 @@ class Provider:
                         time.sleep(wait)
                         continue
                     console.warn("%s did not produce a usable response (%s)." % (model, exc))
+                    if exc.kind in (net.QUOTA, net.NOT_FOUND):
+                        self._retire(model, exc)      # it will not recover during this run
                     break
             if index + 1 < len(models):
                 console.status("MODEL", "Falling back to %s..." % models[index + 1])

@@ -82,7 +82,6 @@ def build_provenance(input_url, info):
         "title": str(info.get("title") or "").strip(),
         "uploader": str(info.get("uploader") or info.get("channel") or "").strip(),
         "duration": info.get("duration") or 0,
-        "extractor": str(info.get("extractor_key") or info.get("extractor") or "").strip(),
     }
 
 
@@ -93,13 +92,14 @@ def new_job_dir():
     other's audio (v1 wiped the shared folder on every start).
     """
     root = env.ensure_dir(env.temp_root())
-    path = os.path.join(root, "job_%s_%d" % (time.strftime("%Y%m%d_%H%M%S"), os.getpid()))
+    base = os.path.join(root, "job_%s_%d" % (time.strftime("%Y%m%d_%H%M%S"), os.getpid()))
+    candidate = base
     suffix = 0
-    while os.path.exists(path + ("_%d" % suffix if suffix else "")):
+    while os.path.exists(candidate):
         suffix += 1
-    path = path + ("_%d" % suffix if suffix else "")
-    os.makedirs(path)
-    return path
+        candidate = "%s_%d" % (base, suffix)
+    os.makedirs(candidate)
+    return candidate
 
 
 def remove_job_dir(path):
@@ -224,7 +224,7 @@ def get_audio(raw_source, job_dir):
     if kind == "file":
         audio = extract_local_audio(value, job_dir)
         provenance = {"kind": "file", "input": value, "canonical": "", "alternates": [],
-                      "title": os.path.splitext(os.path.basename(value))[0], "uploader": "", "duration": 0, "extractor": "local"}
+                      "title": os.path.splitext(os.path.basename(value))[0], "uploader": "", "duration": 0}
         return audio, provenance
     audio, info = download_audio(value, job_dir)
     provenance = build_provenance(value, info)
