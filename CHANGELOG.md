@@ -46,6 +46,10 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - **Sixth device run:** a fact check that matches a claim only by the names in it is kept only when its article
   addresses what the claim asserts; the completeness check treats leading questions ("who was a roommate of X?") as
   claims.
+- **Seventh device run:** recent failures are remembered between runs (`health.json`): models that timed out or were
+  overloaded are tried last for 30 minutes, ones out of daily quota for 6 hours; a key without web-search quota skips
+  provider search for an hour; a search backend that asked for a human check is skipped for 6 hours. `--clear-cache`
+  forgets them. Summary bullets may no longer contradict a TRUE or MOSTLY TRUE verdict.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.

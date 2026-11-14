@@ -663,5 +663,39 @@ class SixthDeviceRunTests(EngineCase):
         self.assertIn("A question that presents something as fact is a claim too", research.REVIEW_SYSTEM)
 
 
+class SeventhDeviceRunTests(EngineCase):
+    """Remembering refusals between runs."""
+
+    def test_search_quota_refusal_skips_provider_search_next_run(self):
+        from uvt import health
+        engine, provider = self.engine("gemini")
+        original = provider.call
+
+        def no_search_allowance(model, system, user, web_search=False, **kwargs):
+            if web_search:
+                raise net.ApiError(net.QUOTA, "HTTP 429: You exceeded your current quota.", 429)
+            return original(model, system, user, web_search=web_search, **kwargs)
+
+        provider.call = no_search_allowance
+        engine.run(helpers.TRANSCRIPT)
+        self.assertIn("quota", health.cooling("search:gemini"))
+        engine, _ = self.engine("gemini")
+        self.assertNotEqual(engine.mode, "native")
+        self.assertTrue(any("Skipping Google / Gemini web search until" in message for _, message in self.lines))
+
+    def test_a_bot_check_skips_duckduckgo_in_the_next_run(self):
+        from uvt import health
+        engine, _ = self.engine("deepseek")
+        self.state.script["ddg"] = ["captcha"] * 10
+        engine.run(helpers.TRANSCRIPT)
+        self.assertTrue(health.cooling("backend:duckduckgo"))
+        engine, _ = self.engine("deepseek")
+        self.assertEqual(engine.mode, "wikipedia")
+        self.assertNotIn("duckduckgo", engine._fallback_backends)
+
+    def test_summary_bullets_must_agree_with_verdicts(self):
+        self.assertIn("never call a TRUE or MOSTLY TRUE claim false", research.SYNTH_SYSTEM)
+
+
 if __name__ == "__main__":
     unittest.main()

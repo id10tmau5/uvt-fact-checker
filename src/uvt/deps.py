@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import sys
 
-from . import console, env
+from . import console, env, health
 from .exitcodes import EXIT_DEPENDENCY, EXIT_OK
 
 PY_MODULES = (
@@ -336,6 +336,8 @@ def clear_cache(assume_yes=False):
             console.info("Whisper cache kept.")
     else:
         console.info("No Whisper cache found.")
+    if health.clear():
+        console.ok("Forgot recent model and search failures; the next run tries everything in its normal order.")
     if console.confirm("Also purge pip's download cache?", assume_yes=assume_yes):
         subprocess.run(_pip("cache", "purge"))
     return EXIT_OK
