@@ -43,6 +43,9 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - **Fifth device run:** the completeness check is shown the transcript sentences that no claim quotes; a source must
   share a topic word with the claim, not only names and years; provider web search is abandoned after two models report
   that it is outside the key's quota.
+- **Sixth device run:** a fact check that matches a claim only by the names in it is kept only when its article
+  addresses what the claim asserts; the completeness check treats leading questions ("who was a roommate of X?") as
+  claims.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.
