@@ -29,6 +29,13 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   `Research Mode`, shareable debunk, claim-by-claim findings, rhetoric flags, numbered sources, timestamped transcript.
 - **Provider parity:** model discovery, tier ranking, retries with backoff and `Retry-After`, model fallback and an
   audit trail for all seven providers.
+- **Evidence quality (from device testing):** search results that do not match a claim are dropped before the model
+  sees them; Wikipedia is searched by the names in a claim, identifies itself, reads pages one at a time and waits out
+  one HTTP 429 before being skipped; published fact checks are looked up once for all claims, shared between the claims
+  they cover, and their articles are read; "nothing found" verdicts are always Low confidence.
+- **Report detail:** `Research Mode` names the sources that actually contributed; claims that were found but not
+  researched are listed; `Attempted Models` is grouped per model; the shareable source list shows cited sources first;
+  transcript markers every 15 seconds; redirect markers are removed from the canonical URL.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.

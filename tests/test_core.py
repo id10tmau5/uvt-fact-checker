@@ -223,6 +223,15 @@ class MediaTests(helpers.IsolatedCase):
         self.assertIn("ffmpeg could not extract audio", str(caught.exception))
 
 
+class UrlTidyTests(unittest.TestCase):
+    def test_redirect_markers_and_mobile_hosts_are_removed(self):
+        self.assertEqual(media.tidy_url("https://m.facebook.com/watch/?v=132&_rdr"), "https://www.facebook.com/watch/?v=132")
+        self.assertEqual(media.tidy_url("https://youtu.be/abc?t=3"), "https://youtu.be/abc?t=3")
+        self.assertEqual(media.tidy_url(None), "")
+        self.assertEqual(media.build_provenance("https://fb.watch/x", {"webpage_url": "https://m.facebook.com/watch/?v=1&_rdr"})["canonical"],
+                         "https://www.facebook.com/watch/?v=1")
+
+
 class ReportTests(unittest.TestCase):
     META = {"date": "2026-11-13 12:00:00", "whisper_model": "base", "language": "en", "status": "complete",
             "source": {"kind": "url", "input": "https://fb.com/share/1", "canonical": "https://fb.com/reel/9", "alternates": [], "title": "A [title]"},

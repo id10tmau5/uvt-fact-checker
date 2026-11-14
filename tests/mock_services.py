@@ -21,7 +21,7 @@ CLAIMS = {
     "summary": "The video links Moderna, Fauci and Soros.",
     "claims": [
         {"claim": "Anthony Fauci was the first CEO of Moderna.", "quote": "first CEO of Moderna", "timestamp": "0:05",
-         "type": "corporate", "importance": 5, "verifiable": True, "queries": ["Moderna first CEO"]},
+         "type": "corporate", "importance": 5, "verifiable": True, "entities": ["Moderna", "Anthony Fauci"], "queries": ["Moderna first CEO"]},
         {"claim": "Robert Maxwell founded Pergamon Press.", "quote": "founder of Pergamon Press", "timestamp": "1:10",
          "type": "historical", "importance": 3, "verifiable": True, "queries": ["Robert Maxwell Pergamon Press"]},
         {"claim": "Anthony Fauci was the first CEO of Moderna", "importance": 2, "verifiable": True},
@@ -184,10 +184,15 @@ class MockHandler(BaseHTTPRequestHandler):
             return self._reply(200, {"query": {"search": [
                 {"title": "IG Farben", "snippet": "<span class=\"searchmatch\">IG Farben</span> was a German chemical conglomerate, seized by the Allies in 1945.",
                  "timestamp": "2026-09-01T10:00:00Z"},
-                {"title": "Moderna", "snippet": "Moderna, Inc. is an American company founded in 2010 in Cambridge, Massachusetts.", "timestamp": "2026-10-02T10:00:00Z"}]}})
+                {"title": "Moderna", "snippet": "Moderna, Inc. is an American company founded in 2010 in Cambridge, Massachusetts.", "timestamp": "2026-10-02T10:00:00Z"},
+                {"title": "Robert Maxwell", "snippet": "Robert Maxwell was a British media proprietor.", "timestamp": "2026-10-03T10:00:00Z"}]}})
         if service == "wikipedia":
-            body = ("<html><body><p>IG Farben was a German chemical and pharmaceutical conglomerate formed in 1925 and broken up after 1945.</p>"
-                    "<p>Moderna was founded in 2010 in Cambridge, Massachusetts, and Stephane Bancel became CEO in 2011.</p></body></html>")
+            pages = {
+                "IG_Farben": "IG Farben was a German chemical and pharmaceutical conglomerate formed in 1925 and broken up after 1945.",
+                "Moderna": "Moderna was founded in 2010 in Cambridge, Massachusetts, and Stephane Bancel became CEO in 2011.",
+                "Robert_Maxwell": "Robert Maxwell built Pergamon Press into a major academic publisher after acquiring it in 1951.",
+            }
+            body = "<html><body><p>%s</p></body></html>" % pages.get(path.rsplit("/", 1)[-1], "Nothing is known about this subject at all here.")
             return self._reply(200, body.encode(), "text/html; charset=utf-8")
         if service == "searxng":
             return self._reply(200, {"results": [

@@ -20,10 +20,12 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-from . import net
+from . import __version__, net
 
 BROWSER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 MAX_PAGE_BYTES = 600000
+# Wikimedia asks automated clients to identify themselves; anonymous browser-like agents are throttled first.
+WIKI_AGENT = "UVT-Fact-Checker/%s (https://github.com/id10tmau5/uvt-fact-checker)" % __version__
 BACKENDS = ("searxng", "brave", "tavily", "duckduckgo", "wikipedia")
 BACKEND_LABELS = {
     "searxng": "SearXNG (self-hosted)",
@@ -164,11 +166,11 @@ def search_duckduckgo(query, timeout=30, count=8, base_url="https://html.duckduc
     return rows
 
 
-def search_wikipedia(query, timeout=30, count=5, base_url="https://en.wikipedia.org/w"):
+def search_wikipedia(query, timeout=30, count=4, base_url="https://en.wikipedia.org/w"):
     """Search Wikipedia through its public API (no key, no bot check)."""
     url = net.with_query(net.join_url(base_url, "api.php"),
                          {"action": "query", "list": "search", "srsearch": query, "srlimit": count, "format": "json", "utf8": 1})
-    payload = net.request_json(url, timeout=timeout)
+    payload = net.request_json(url, headers={"User-Agent": WIKI_AGENT}, timeout=timeout)
     site = base_url.rsplit("/w", 1)[0] if base_url.endswith("/w") else base_url
     rows = []
     for item in ((payload.get("query") or {}).get("search") or [])[:count]:
@@ -293,7 +295,8 @@ def fetch_page_text(url, timeout=20, allow_private=False):
     """Download a page and return its readable text ('' on any problem)."""
     if not net.is_http_url(url) or not (allow_private or is_public_host(url)):
         return ""
-    request = urllib.request.Request(url, headers={"User-Agent": BROWSER_AGENT, "Accept": "text/html,application/xhtml+xml"})
+    agent = WIKI_AGENT if domain_of(url).endswith(("wikipedia.org", "wikimedia.org")) else BROWSER_AGENT
+    request = urllib.request.Request(url, headers={"User-Agent": agent, "Accept": "text/html,application/xhtml+xml"})
     opener = urllib.request.build_opener() if allow_private else urllib.request.build_opener(_PublicOnlyRedirects())
     try:
         with opener.open(request, timeout=timeout) as response:
@@ -320,6 +323,29 @@ _STOPWORDS = frozenset(
 def keywords(text):
     """Return the meaningful lowercase words of a claim."""
     return [word for word in re.findall(r"[a-z0-9][a-z0-9'-]+", text.lower()) if word not in _STOPWORDS and len(word) > 2]
+
+
+def relevance(text, claim):
+    """Return how many distinct keywords of a claim appear in a piece of text.
+
+    Search engines (full-text Wikipedia search above all) return pages that
+    merely share one word with a claim; this score is what lets the engine
+    drop them before they reach the model.
+    """
+    found = set(re.findall(r"[a-z0-9][a-z0-9'-]+", str(text or "").lower()))
+    return sum(1 for word in set(keywords(claim)) if word in found)
+
+
+def is_entity_page(title, entities):
+    """Return True when a result's title is one of the named entities (e.g. its encyclopedia article)."""
+    name = re.sub(r"\s+(?:-|\u2013|\|)\s+.*$", "", str(title or "")).strip().casefold()
+    name = re.sub(r"\s*\([^)]*\)$", "", name)
+    return bool(name) and any(name == str(entity or "").strip().casefold() for entity in entities)
+
+
+def needed_relevance(claim):
+    """Return the lowest relevance score a source must reach to be used for a claim."""
+    return 3 if len(set(keywords(claim))) >= 6 else 2
 
 
 def relevant_excerpt(page_text, claim, limit=1200):

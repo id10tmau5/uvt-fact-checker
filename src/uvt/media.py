@@ -83,18 +83,38 @@ def clean_title(title, uploader=""):
     return text
 
 
+def tidy_url(url):
+    """Return a share-friendly form of a resolved URL.
+
+    Redirect markers such as Facebook's "_rdr" and mobile-only hosts are
+    artefacts of how the page was fetched, not part of the video's address.
+    """
+    url = str(url or "").strip()
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return url
+    if not parts.netloc:
+        return url
+    host = parts.netloc
+    if host.lower() in ("m.facebook.com", "mbasic.facebook.com"):
+        host = "www.facebook.com"
+    query = "&".join(pair for pair in parts.query.split("&") if pair and pair.split("=", 1)[0] != "_rdr")
+    return urllib.parse.urlunsplit((parts.scheme, host, parts.path, query, parts.fragment))
+
+
 def build_provenance(input_url, info):
     """Collect canonical and alternate human-facing URLs from yt-dlp metadata."""
     info = info or {}
     canonical = ""
     for key in ("webpage_url", "original_url"):
-        candidate = str(info.get(key) or "").strip()
+        candidate = tidy_url(info.get(key))
         if is_human_url(candidate) and candidate != input_url:
             canonical = candidate
             break
     alternates = []
     for key in ("original_url", "webpage_url"):
-        candidate = str(info.get(key) or "").strip()
+        candidate = tidy_url(info.get(key))
         if is_human_url(candidate) and candidate not in (input_url, canonical) and candidate not in alternates:
             alternates.append(candidate)
     return {

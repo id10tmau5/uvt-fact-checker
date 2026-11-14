@@ -30,6 +30,9 @@ MAX_SOURCES_PER_CLAIM = 6
 MAX_NATIVE_SOURCES = 8
 MAX_CONSECUTIVE_FAILURES = 2
 PAGES_TO_READ = 3
+MAX_FACTCHECKS_PER_CLAIM = 4
+FACTCHECK_PAGES_TO_READ = 2
+RATE_LIMIT_WAIT = 20
 
 MODE_LABELS = {
     "native": "Provider web search",
@@ -57,7 +60,8 @@ EXTRACT_SYSTEM = (
     'statement", "quote": "short supporting words from the transcript", "timestamp": "the [m:ss] marker just '
     'before the quote, or empty if there are no markers", '
     '"type": "historical|scientific|medical|political|corporate|statistical|biographical|other", '
-    '"importance": 1-5, "verifiable": true, "queries": ["web search query", "second query"]}]}'
+    '"importance": 1-5, "verifiable": true, "entities": ["up to 4 proper names the claim is about, spelled '
+    'correctly, e.g. a person, company or event"], "queries": ["web search query", "second query"]}]}'
 )
 
 _VERDICT_SHAPE = (
@@ -257,7 +261,7 @@ def _source_numbers(value):
     return []
 
 
-def marked_transcript(segments, fallback_text, every=30):
+def marked_transcript(segments, fallback_text, every=15):
     """Return the transcript with [m:ss] markers so claims can carry real timestamps."""
     if not segments:
         return fallback_text
@@ -291,6 +295,7 @@ def normalise_claim(raw):
         "type": str(raw.get("type") or "other").strip().lower()[:20],
         "importance": importance,
         "verifiable": raw.get("verifiable", True) is not False,
+        "entities": [name[:80] for name in _as_list(raw.get("entities"))[:4]],
         "queries": [query[:160] for query in _as_list(raw.get("queries"))[:2]],
     }
 
@@ -308,6 +313,8 @@ def normalise_verdict(raw, mode, source_count):
         confidence = "Medium"
     if mode != "none" and source_count == 0 and confidence != "Low":
         confidence = "Low"       # a confident verdict needs sources behind it
+    if verdict in ("UNSUPPORTED", "UNVERIFIABLE"):
+        confidence = "Low"       # "nothing found" is never a confident finding
     evidence = []
     for item in raw.get("evidence") or []:
         if isinstance(item, dict) and str(item.get("point") or "").strip():
@@ -341,6 +348,11 @@ class ResearchEngine:
         self.mode = self._choose_mode(settings.get("research_mode") or "auto")
         self._fallback_backends = [b for b in websearch.available_backends(settings, keystore) if b != self.mode]
         self._page_cache = {}
+        self._search_cache = {}
+        self._factcheck_cache = {}
+        self._factcheck_pool = {}        # url -> match, shared by every claim of the run
+        self._retried_backends = set()
+        self._used = []                  # evidence sources that really contributed, in order
         self._dead_backends = set()
         self.failed_chunks = 0
 
@@ -419,25 +431,60 @@ class ResearchEngine:
         return claims, summaries
 
     # -- stage 2: evidence -------------------------------------------------
-    def _factcheck_matches(self, claim):
-        """Look the claim up in Google's fact-check database (optional)."""
+    def _note_used(self, label):
+        """Remember an evidence source that actually contributed to this run."""
+        if label not in self._used:
+            self._used.append(label)
+
+    def _factcheck_queries(self, claim):
+        """Return the lookups worth trying for one claim, most specific first."""
+        queries = [claim["claim"]] + claim["queries"][:1]
+        if claim.get("entities"):
+            # Published fact checks are indexed by headline, and headlines are built around names.
+            queries.append(" ".join(claim["entities"][:2]))
+        return list(dict.fromkeys(query for query in queries if query))
+
+    def _factcheck_lookup(self, claim):
+        """Add every published fact check found for one claim to the shared pool."""
         key = self.keystore.get("google_factcheck")
         if not key:
-            return []
+            return
         base = (self.settings.get("base_urls") or {}).get("google_factcheck") or factcheck.DEFAULT_BASE
         language = self.settings.get("factcheck_language") or ""
-        matches = []
         try:
-            # The full sentence rarely matches a published headline, so also try the short search query.
-            for query in [claim["claim"]] + claim["queries"][:1]:
-                matches = factcheck.search_claims(query, key, language=language, base_url=base)
-                if matches:
-                    break
+            for query in self._factcheck_queries(claim):
+                if query not in self._factcheck_cache:
+                    self._factcheck_cache[query] = factcheck.search_claims(query, key, language=language, base_url=base)
+                for match in self._factcheck_cache[query]:
+                    self._factcheck_pool.setdefault(match["url"], match)
         except net.ApiError as exc:
             self._warn("Google Fact Check lookup failed (%s); continuing without it." % exc)
             if exc.kind == net.AUTH:
                 self.keystore = _WithoutKey(self.keystore, "google_factcheck")    # do not retry a rejected key
-            return []
+
+    def prefetch_factchecks(self, claims):
+        """Look every claim up before research starts.
+
+        A fact-check article usually covers several claims of the same video,
+        but the database only returns it for the wording it was filed under.
+        Pooling the matches lets each claim use every relevant article.
+        """
+        if not claims or not self.keystore.get("google_factcheck"):
+            return
+        with console.Ticker("FACTS", "Checking %d claims against published fact checks" % len(claims)):
+            for claim in claims:
+                self._factcheck_lookup(claim)
+        console.status("FACTS", "%d published fact check(s) found for this video's claims." % len(self._factcheck_pool))
+
+    def _factcheck_matches(self, claim):
+        """Return the pooled fact checks that are about this claim, best match first."""
+        self._factcheck_lookup(claim)            # cached after the prefetch; a no-op without a key
+        scored = []
+        for order, match in enumerate(self._factcheck_pool.values()):
+            score = websearch.relevance("%s %s" % (match["claim_text"], match["title"]), claim["claim"])
+            if score >= 2:
+                scored.append((-score, order, match))
+        matches = [item[2] for item in sorted(scored, key=lambda item: item[:2])[:MAX_FACTCHECKS_PER_CLAIM]]
         if matches:
             console.status("FACTS", "%d published fact check(s) match this claim." % len(matches))
         return matches
@@ -448,26 +495,55 @@ class ResearchEngine:
             self._page_cache[url] = websearch.fetch_page_text(url, allow_private=allow_private)
         return websearch.relevant_excerpt(self._page_cache[url], claim_text)
 
+    def _queries_for(self, claim, backend):
+        """Return the search queries for one claim on one backend."""
+        queries = claim["queries"][:2] or [claim["claim"]]
+        if backend == "wikipedia" and claim.get("entities"):
+            # Wikipedia's search is full-text: a sentence returns pages that share a stray word.
+            # Looking up the names instead returns the articles about them.
+            queries = claim["entities"][:3] + queries[:1]
+        return list(dict.fromkeys(queries))
+
+    def _cached_search(self, backend, query):
+        """Run one search, once per run (several claims often share a name or a query)."""
+        key = (backend, query.casefold())
+        if key not in self._search_cache:
+            self._search_cache[key] = websearch.search(backend, query, self.settings, self.keystore)
+        return [dict(row) for row in self._search_cache[key]]
+
+    def _read_pages(self, rows, claim, one_at_a_time=False):
+        """Attach the relevant part of each page to its search result."""
+        if not rows or not self.settings.get("fetch_pages", True):
+            return
+        allow_private = bool((self.settings.get("base_urls") or {}).get("allow_private_pages"))
+        with ThreadPoolExecutor(max_workers=1 if one_at_a_time else len(rows)) as pool:
+            excerpts = list(pool.map(lambda row: self._page_excerpt(row["url"], claim["claim"], allow_private), rows))
+        for row, excerpt in zip(rows, excerpts):
+            if excerpt:
+                row["excerpt"] = excerpt
+
     def _search_sources(self, claim, backend):
-        """Search one backend for a claim and return up to six ranked sources."""
-        queries = claim["queries"] or [claim["claim"]]
+        """Search one backend for a claim and return up to six ranked, on-topic sources."""
         rows = []
         seen = set()
-        for query in queries[:2]:
-            for row in websearch.search(backend, query, self.settings, self.keystore):
+        for query in self._queries_for(claim, backend):
+            for row in self._cached_search(backend, query)[:3 if backend == "wikipedia" else 8]:
                 if row["url"] not in seen:
                     seen.add(row["url"])
                     rows.append(row)
-        rows = websearch.rank_results(rows)[:MAX_SOURCES_PER_CLAIM]
-        if rows and self.settings.get("fetch_pages", True):
-            allow_private = bool((self.settings.get("base_urls") or {}).get("allow_private_pages"))
-            top = rows[:PAGES_TO_READ]
-            with ThreadPoolExecutor(max_workers=len(top)) as pool:
-                excerpts = list(pool.map(lambda row: self._page_excerpt(row["url"], claim["claim"], allow_private), top))
-            for row, excerpt in zip(top, excerpts):
-                if excerpt:
-                    row["excerpt"] = excerpt
-        return rows
+        rows = websearch.rank_results(rows)[: MAX_SOURCES_PER_CLAIM + 2]
+        # Wikipedia throttles bursts, so its pages are read one after another.
+        self._read_pages(rows[:PAGES_TO_READ], claim, one_at_a_time=backend == "wikipedia")
+        needed = websearch.needed_relevance(claim["claim"])
+        entities = claim.get("entities") or []
+        kept = []
+        for row in rows:
+            text = "%s %s %s" % (row.get("title") or "", row.get("snippet") or "", row.get("excerpt") or "")
+            if websearch.is_entity_page(row.get("title"), entities) or websearch.relevance(text, claim["claim"]) >= needed:
+                kept.append(row)
+        if len(kept) < len(rows):
+            console.debug("Dropped %d off-topic search result(s)." % (len(rows) - len(kept)))
+        return kept[:MAX_SOURCES_PER_CLAIM]
 
     def _gather_external(self, claim, first_backend):
         """Try the chosen backend, then the other configured ones."""
@@ -475,18 +551,29 @@ class ResearchEngine:
         for backend in order:
             if backend not in websearch.BACKENDS or backend in self._dead_backends:
                 continue
-            try:
-                with console.Ticker("SEARCH", "Searching %s and reading sources" % MODE_LABELS[backend]):
-                    rows = self._search_sources(claim, backend)
-            except (net.ApiError, ValueError) as exc:
-                # Do not knock on a closed door for every remaining claim (bot checks, bad keys, outages).
-                self._dead_backends.add(backend)
-                self._warn("%s search failed (%s); it is skipped for the rest of this run." % (MODE_LABELS[backend], exc))
-                continue
+            rows = None
+            for attempt in (1, 2):
+                try:
+                    with console.Ticker("SEARCH", "Searching %s and reading sources" % MODE_LABELS[backend]):
+                        rows = self._search_sources(claim, backend)
+                    break
+                except (net.ApiError, ValueError) as exc:
+                    # Only a real HTTP 429 is worth waiting out; a bot check does not clear by itself.
+                    limited = isinstance(exc, net.ApiError) and exc.kind == net.RATE_LIMIT and exc.status == 429
+                    if limited and attempt == 1 and backend not in self._retried_backends:
+                        # One patient retry per backend per run: a short pause usually clears a burst limit.
+                        self._retried_backends.add(backend)
+                        wait = min(RATE_LIMIT_WAIT if exc.retry_after is None else exc.retry_after, 45)
+                        console.countdown("SEARCH", "%s is rate-limiting; trying again" % MODE_LABELS[backend], wait)
+                        continue
+                    # Do not knock on a closed door for every remaining claim (bot checks, bad keys, outages).
+                    self._dead_backends.add(backend)
+                    self._warn("%s search failed (%s); it is skipped for the rest of this run." % (MODE_LABELS[backend], exc))
+                    break
             if rows:
-                console.status("SEARCH", "%d source(s) found." % len(rows))
+                console.status("SEARCH", "%d relevant source(s) found." % len(rows))
                 return rows, backend
-        console.status("SEARCH", "No sources were found for this claim.")
+        console.status("SEARCH", "No relevant sources were found for this claim.")
         return [], first_backend
 
     @staticmethod
@@ -525,6 +612,13 @@ class ResearchEngine:
                     "snippet": "Published fact check of the claim \"%s\". Rating: %s." % (match["claim_text"], match["rating"] or "n/a"),
                 }
             )
+        if matches:
+            self._note_used("Google Fact Check")
+            # The rating alone says little; the article explains what was actually checked.
+            self._read_pages(sources[:FACTCHECK_PAGES_TO_READ], claim)
+            for source in sources:
+                if source.get("excerpt"):
+                    source["excerpt"] = "%s %s" % (source["snippet"], source["excerpt"])
         used_mode = self.mode
         user = "Claim to check: %s" % claim["claim"]
         if claim["quote"]:
@@ -542,6 +636,7 @@ class ResearchEngine:
                         seen.add(cite["url"])
                         sources.append({"url": cite["url"], "title": cite.get("title") or "", "date": cite.get("date") or "",
                                         "tier": websearch.source_tier(cite["url"])})
+                self._note_used(MODE_LABELS["native"])
             except AllModelsFailed as exc:
                 kinds = exc.kinds()
                 used_mode = self._fallback_backends[0]
@@ -561,6 +656,8 @@ class ResearchEngine:
 
         if result is None and used_mode in websearch.BACKENDS:
             found, used_mode = self._gather_external(claim, used_mode)
+            if found:
+                self._note_used(MODE_LABELS[used_mode])
             for row in found:
                 if row["url"] not in seen:
                     seen.add(row["url"])
@@ -577,6 +674,8 @@ class ResearchEngine:
                 data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict")
         elif result is None:
             data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict")
+        if used_mode == "none":
+            self._note_used("model knowledge (no live sources)")
 
         if data is None:
             raise ValueError("the model's verdict was not usable JSON")
@@ -634,7 +733,11 @@ class ResearchEngine:
         claims, summaries = self.extract_claims(transcript, segments)
         max_claims = int(self.settings.get("max_claims") or 8)
         chosen = [c for c in claims if c["verifiable"]][:max_claims]
-        skipped = len(claims) - len(chosen)
+        skipped = [c for c in claims if c not in chosen]
+        if skipped:
+            console.status("RESEARCH", "Researching the %d most important of %d claims (limit: max_claims=%d)." % (
+                len(chosen), len(claims), max_claims))
+        self.prefetch_factchecks(chosen)
         failed = 0
         consecutive = 0
         for number, claim in enumerate(chosen, start=1):
@@ -681,9 +784,10 @@ class ResearchEngine:
             self._warn("%d part(s) of the transcript could not be analysed for claims." % self.failed_chunks)
         return {
             "mode": self.mode,
-            "mode_label": MODE_LABELS[self.mode],
+            "mode_label": " + ".join(self._used) or MODE_LABELS[self.mode],
             "claims": chosen,
-            "skipped_claims": skipped,
+            "skipped_claims": len(skipped),
+            "skipped_list": [{"claim": c["claim"], "timestamp": c["timestamp"], "verifiable": c["verifiable"]} for c in skipped],
             "failed_claims": failed,
             "failed_chunks": self.failed_chunks,
             "synthesis": synthesis,

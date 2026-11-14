@@ -443,7 +443,8 @@ class EngineTests(EngineCase):
         segments = [{"start": 0.0, "end": 20.0, "text": "First part."}, {"start": 20.0, "end": 41.0, "text": "Second part."},
                     {"start": 41.0, "end": 60.0, "text": "Third part."}, {"start": 3725.0, "end": 3730.0, "text": "Late part."}]
         marked = research.marked_transcript(segments, "ignored")
-        self.assertEqual(marked, "[0:00] First part. Second part. [0:41] Third part. [62:05] Late part.")
+        self.assertEqual(marked, "[0:00] First part. [0:20] Second part. [0:41] Third part. [62:05] Late part.")
+        self.assertEqual(research.marked_transcript(segments[:3], "ignored", every=30), "[0:00] First part. Second part. [0:41] Third part.")
         self.assertEqual(research.marked_transcript([], "plain text"), "plain text")
         engine, _ = self.engine("deepseek", research_mode="none")
         engine.extract_claims("ignored", segments)
@@ -465,6 +466,81 @@ class EngineTests(EngineCase):
         result = engine.run(helpers.TRANSCRIPT)
         self.assertEqual(len(result["claims"]), 1)
         self.assertEqual(result["skipped_claims"], 2)
+
+
+class ThirdDeviceRunTests(EngineCase):
+    """Behaviour added after the third on-device run (off-topic sources, pooled fact checks, rate limits)."""
+
+    def blocked_search(self, **kwargs):
+        engine, provider = self.engine("deepseek", **kwargs)
+        self.state.script["ddg"] = ["captcha"] * 10
+        return engine, provider
+
+    def test_off_topic_search_results_never_reach_the_model(self):
+        engine, _ = self.blocked_search()
+        result = engine.run(helpers.TRANSCRIPT)
+        first = [source["url"] for source in result["claims"][0]["sources"]]
+        second = [source["url"] for source in result["claims"][1]["sources"]]
+        self.assertTrue(any(url.endswith("/wiki/Moderna") for url in first))
+        self.assertFalse(any("IG_Farben" in url or "Robert_Maxwell" in url for url in first))
+        self.assertTrue(any(url.endswith("/wiki/Robert_Maxwell") for url in second))
+        self.assertFalse(any("IG_Farben" in url or url.endswith("/wiki/Moderna") for url in second))
+
+    def test_wikipedia_is_searched_by_name_and_each_search_runs_once(self):
+        engine, _ = self.blocked_search()
+        engine.run(helpers.TRANSCRIPT)
+        searched = [c[1] for c in self.state.calls("/wikipedia/api.php")]
+        self.assertTrue(any("srsearch=Moderna&" in url for url in searched))          # the entity, not the whole sentence
+        self.assertEqual(len(searched), len(set(searched)))
+        self.assertIn("UVT-Fact-Checker", {k.lower(): v for k, v in self.state.calls("/wikipedia/api.php")[0][2].items()}["user-agent"])
+
+    def test_one_rate_limit_is_waited_out_but_a_second_closes_the_backend(self):
+        research.RATE_LIMIT_WAIT, saved = 0, research.RATE_LIMIT_WAIT
+        self.addCleanup(setattr, research, "RATE_LIMIT_WAIT", saved)
+        engine, _ = self.blocked_search()
+        self.state.script["wikipedia"] = ["429"]
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertTrue(all(claim["sources"] for claim in result["claims"]))
+        self.assertFalse(any("Wikipedia" in w and "skipped" in w for w in result["warnings"]))
+
+        engine, _ = self.blocked_search()
+        self.state.script["wikipedia"] = ["429"] * 20
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertTrue(any("Wikipedia" in w and "skipped for the rest" in w for w in result["warnings"]))
+        self.assertEqual(result["ungrounded_claims"], 2)
+
+    def test_fact_checks_are_pooled_filtered_by_topic_and_named_in_the_mode_label(self):
+        engine, _ = self.blocked_search(keys={"google_factcheck": "g"})
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(len(result["claims"][0]["factchecks"]), 1)
+        self.assertEqual(result["claims"][1]["factchecks"], [])                       # a Fauci fact check says nothing about Maxwell
+        self.assertEqual(result["mode_label"], "Google Fact Check + Wikipedia (keyless reference)")
+        queries = [c[1] for c in self.state.calls("/factcheck/")]
+        self.assertEqual(len(queries), len(set(queries)))                            # prefetch results are reused, not re-asked
+
+    def test_nothing_found_is_never_a_confident_verdict(self):
+        for verdict in ("UNSUPPORTED", "UNVERIFIABLE"):
+            self.assertEqual(research.normalise_verdict({"verdict": verdict, "confidence": "High"}, "wikipedia", 4)["confidence"], "Low")
+        self.assertEqual(research.normalise_verdict({"verdict": "FALSE", "confidence": "High"}, "wikipedia", 4)["confidence"], "High")
+
+    def test_unresearched_claims_are_listed_in_the_report(self):
+        engine, _ = self.blocked_search(max_claims=1)
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual([item["claim"] for item in result["skipped_list"]],
+                         ["Robert Maxwell founded Pergamon Press.", "This is a crazy world."])
+        text = report.build_report({"date": "2026-11-14", "source": {}, "status": "complete"}, result, helpers.TRANSCRIPT, [])
+        self.assertIn("### Claims Identified but Not Researched", text)
+        self.assertIn("- (1:10) Robert Maxwell founded Pergamon Press.", text)
+        self.assertIn("This is a crazy world. *(judged not checkable)*", text)
+        self.assertIn("uvt --set max_claims=3", text)
+
+    def test_report_groups_attempts_and_lists_cited_sources_first(self):
+        attempts = [{"model": "models/a", "outcome": "success", "count": 2}, {"model": "models/b", "outcome": "HTTP 503", "count": 1},
+                    {"model": "models/a", "outcome": "success", "count": 3}, {"model": "models/a", "outcome": "timeout", "count": 1}]
+        self.assertEqual(report._attempt_summary(attempts), "a (success x5, timeout), b (HTTP 503)")
+        sources = [{"url": "u1"}, {"url": "u2"}, {"url": "u3"}]
+        claims = [{"sources": sources, "evidence": [{"point": "p", "sources": [3]}], "factchecks": [{"url": "u2"}]}]
+        self.assertEqual([s["url"] for s in report.cited_first(claims, sources)], ["u3", "u2", "u1"])
 
 
 if __name__ == "__main__":
