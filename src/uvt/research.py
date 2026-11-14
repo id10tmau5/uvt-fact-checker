@@ -52,9 +52,10 @@ _UNTRUSTED_NOTE = (
 EXTRACT_SYSTEM = (
     "You extract checkable factual claims from part of a video transcript. The transcript comes from speech "
     "recognition, so names are often misspelled: write each claim with the most likely correct spelling "
-    "(for example 'Billy Boogates' means Bill Gates). Split compound statements into separate claims. Skip pure "
-    "opinion, jokes and filler; when a rhetorical question or insinuation asserts a fact, state that fact as the "
-    "claim. At most 12 claims. " + _UNTRUSTED_NOTE + "\n\n"
+    "(for example 'Billy Boogates' means Bill Gates). Split compound statements into separate claims. Be thorough: "
+    "every distinct factual assertion about a named person, organisation, product, event, date or number is a "
+    "claim, including ones made in passing or late in the text. Skip pure opinion, jokes and filler; when a "
+    "rhetorical question or insinuation asserts a fact, state that fact as the claim. At most 15 claims. " + _UNTRUSTED_NOTE + "\n\n"
     "Reply with ONLY a JSON object, no prose:\n"
     '{"summary": "one sentence on what this part of the video says", "claims": [{"claim": "self-contained '
     'statement", "quote": "short supporting words from the transcript", "timestamp": "the [m:ss] marker just '
@@ -62,6 +63,21 @@ EXTRACT_SYSTEM = (
     '"type": "historical|scientific|medical|political|corporate|statistical|biographical|other", '
     '"importance": 1-5, "verifiable": true, "entities": ["up to 4 proper names the claim is about, spelled '
     'correctly, e.g. a person, company or event"], "queries": ["web search query", "second query"]}]}'
+)
+
+REVIEW_SYSTEM = (
+    "You review a claim list for completeness. An earlier pass listed the checkable factual claims in part of a "
+    "video transcript, and such passes often stop early. Read the whole transcript part again and return ONLY "
+    "checkable factual claims that are missing from the list: assertions about named people, organisations, "
+    "products, events, dates or numbers, including ones made in passing. Do not repeat or rephrase a listed claim, "
+    "and return an empty list when nothing is missing. The transcript comes from speech recognition, so write "
+    "names with their most likely correct spelling. " + _UNTRUSTED_NOTE + "\n\n"
+    "Reply with ONLY a JSON object, no prose:\n"
+    '{"claims": [{"claim": "self-contained statement", "quote": "short supporting words from the transcript", '
+    '"timestamp": "the [m:ss] marker just before the quote, or empty", '
+    '"type": "historical|scientific|medical|political|corporate|statistical|biographical|other", '
+    '"importance": 1-5, "verifiable": true, "entities": ["up to 4 proper names the claim is about"], '
+    '"queries": ["web search query", "second query"]}]}'
 )
 
 _VERDICT_SHAPE = (
@@ -418,10 +434,9 @@ class ResearchEngine:
                 continue
             if data.get("summary"):
                 summaries.append(plain(data["summary"], 400))
-            for raw in data.get("claims") or []:
-                claim = normalise_claim(raw)
-                if claim:
-                    claims.append(claim)
+            found = [claim for claim in (normalise_claim(raw) for raw in data.get("claims") or []) if claim]
+            claims.extend(found)
+            claims.extend(self._missed_claims(chunk, index, len(chunks), found))
         if chunks and failures == len(chunks):
             raise last_failure or AllModelsFailed("The model did not return usable claim data for any part of the transcript.")
         self.failed_chunks = failures
@@ -429,6 +444,30 @@ class ResearchEngine:
         claims.sort(key=lambda item: (item["verifiable"], item["importance"]), reverse=True)
         console.ok("Found %d distinct claims in the transcript." % len(claims))
         return claims, summaries
+
+    def _missed_claims(self, chunk, index, total, found):
+        """Ask once more for claims the first pass left out.
+
+        How many claims a model lists varies from run to run, and smaller
+        fallback models stop early. A second look at the same text makes the
+        claim list far more repeatable; if it fails, the first list stands.
+        """
+        listed = "\n".join("- " + claim["claim"] for claim in found) or "(none)"
+        user = "Claims already listed:\n%s\n\nTranscript part %d of %d:\n<transcript>\n%s\n</transcript>" % (
+            listed, index, total, untrusted(chunk))
+        console.status("CLAIMS", "Checking part %d for claims that were missed..." % index)
+        try:
+            data, _ = self._ask_json(REVIEW_SYSTEM, user, "claim review")
+        except net.ApiError as exc:
+            if exc.kind == net.AUTH:
+                raise
+            data = None
+        except AllModelsFailed:
+            data = None
+        if data is None:
+            console.debug("The completeness check for part %d produced nothing usable." % index)
+            return []
+        return [claim for claim in (normalise_claim(raw) for raw in data.get("claims") or []) if claim]
 
     # -- stage 2: evidence -------------------------------------------------
     def _note_used(self, label):
@@ -480,9 +519,13 @@ class ResearchEngine:
         """Return the pooled fact checks that are about this claim, best match first."""
         self._factcheck_lookup(claim)            # cached after the prefetch; a no-op without a key
         scored = []
+        needed = websearch.needed_relevance(claim["claim"])
+        names = claim.get("entities") or []
         for order, match in enumerate(self._factcheck_pool.values()):
-            score = websearch.relevance("%s %s" % (match["claim_text"], match["title"]), claim["claim"])
-            if score >= 2:
+            text = "%s %s" % (match["claim_text"], match["title"])
+            score = websearch.relevance(text, claim["claim"])
+            # A fact check is about this claim when it shares enough of its words, or names everyone in it.
+            if score >= needed or (len(names) >= 2 and websearch.mentions_all(text, names)):
                 scored.append((-score, order, match))
         matches = [item[2] for item in sorted(scored, key=lambda item: item[:2])[:MAX_FACTCHECKS_PER_CLAIM]]
         if matches:
@@ -538,8 +581,10 @@ class ResearchEngine:
         entities = claim.get("entities") or []
         kept = []
         for row in rows:
-            text = "%s %s %s" % (row.get("title") or "", row.get("snippet") or "", row.get("excerpt") or "")
-            if websearch.is_entity_page(row.get("title"), entities) or websearch.relevance(text, claim["claim"]) >= needed:
+            # Judged passage by passage: a long page mentions almost every word somewhere.
+            passages = ["%s %s" % (row.get("title") or "", row.get("snippet") or "")] + (row.get("excerpt") or "").split(websearch.EXCERPT_JOIN)
+            best = max(websearch.relevance(passage, claim["claim"]) for passage in passages)
+            if websearch.is_entity_page(row.get("title"), entities) or best >= needed:
                 kept.append(row)
         if len(kept) < len(rows):
             console.debug("Dropped %d off-topic search result(s)." % (len(rows) - len(kept)))

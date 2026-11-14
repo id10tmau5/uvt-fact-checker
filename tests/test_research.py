@@ -387,7 +387,7 @@ class EngineTests(EngineCase):
                 return providers.LLMResult(__import__("json").dumps(many), "m")
             if "judging ONE claim" in system:
                 calls["verdicts"] += 1
-            else:
+            elif "review a claim list" not in system:
                 calls["synth"] += 1
             raise providers.AllModelsFailed("down", last_error=net.ApiError(net.SERVER, "HTTP 503", 503))
 
@@ -533,6 +533,52 @@ class ThirdDeviceRunTests(EngineCase):
         self.assertIn("- (1:10) Robert Maxwell founded Pergamon Press.", text)
         self.assertIn("This is a crazy world. *(judged not checkable)*", text)
         self.assertIn("uvt --set max_claims=3", text)
+
+    def test_claims_missed_by_the_first_pass_are_added_and_duplicates_are_not(self):
+        saved = mock_services.MISSED["claims"]
+        self.addCleanup(mock_services.MISSED.__setitem__, "claims", saved)
+        mock_services.MISSED["claims"] = [
+            {"claim": "Isabel Maxwell owns the company that issues Amber Alerts.", "timestamp": "1:20", "importance": 4,
+             "entities": ["Isabel Maxwell"], "queries": ["Isabel Maxwell Amber Alert"]},
+            {"claim": "Robert Maxwell founded Pergamon Press", "importance": 2}]            # already listed by the first pass
+        engine, _ = self.blocked_search()
+        result = engine.run(helpers.TRANSCRIPT)
+        texts = [claim["claim"] for claim in result["claims"]]
+        self.assertIn("Isabel Maxwell owns the company that issues Amber Alerts.", texts)
+        self.assertEqual(len(texts), 3)
+        review = [c[3]["messages"][1]["content"] for c in self.state.calls("/deepseek/chat/completions")
+                  if "review a claim list" in c[3]["messages"][0]["content"]]
+        self.assertEqual(len(review), 1)
+        self.assertIn("- Anthony Fauci was the first CEO of Moderna.", review[0])     # the reviewer sees what is already listed
+
+    def test_a_failed_completeness_check_keeps_the_first_list(self):
+        engine, provider = self.engine("deepseek", research_mode="none")
+        original = provider.generate
+
+        def review_down(system, user, **kwargs):
+            if "review a claim list" in system:
+                raise providers.AllModelsFailed("down", last_error=net.ApiError(net.SERVER, "HTTP 503", 503))
+            return original(system, user, **kwargs)
+
+        provider.generate = review_down
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual((len(result["claims"]), result["failed_claims"], result["incomplete"]), (2, 0, False))
+
+    def test_sources_are_judged_by_passage_and_fact_checks_by_names(self):
+        claim = "Bill Gates and Jeffrey Epstein spoke about pandemic simulations in 2015"
+        scattered = websearch.EXCERPT_JOIN.join(["Bill Gates warned about AI risk.", "The 2015 budget grew.", "A pandemic began in 2020."])
+        self.assertGreaterEqual(websearch.relevance(scattered, claim), websearch.needed_relevance(claim))       # whole page looks relevant
+        self.assertLess(max(websearch.relevance(p, claim) for p in scattered.split(websearch.EXCERPT_JOIN)),
+                        websearch.needed_relevance(claim))                                                    # no single passage is
+        self.assertTrue(websearch.mentions_all("Is Moderna Tied to Fauci, Gates, Soros, and Epstein?", ["Jeffrey Epstein", "Moderna"]))
+        self.assertFalse(websearch.mentions_all("Epstein emails claimed Bill Gates got STD", ["Jeffrey Epstein", "Moderna"]))
+        self.assertFalse(websearch.mentions_all("anything", []))
+
+    def test_report_says_what_each_fact_check_actually_reviewed(self):
+        engine, _ = self.blocked_search(keys={"google_factcheck": "g"})
+        result = engine.run(helpers.TRANSCRIPT)
+        text = report.build_report({"date": "2026-11-14", "source": {}, "status": "complete"}, result, helpers.TRANSCRIPT, [])
+        self.assertIn('  - Example Check reviewed "Fauci was Moderna CEO" and rated it "False" [1]', text)
 
     def test_report_groups_attempts_and_lists_cited_sources_first(self):
         attempts = [{"model": "models/a", "outcome": "success", "count": 2}, {"model": "models/b", "outcome": "HTTP 503", "count": 1},

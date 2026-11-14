@@ -24,6 +24,7 @@ from . import __version__, net
 
 BROWSER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 MAX_PAGE_BYTES = 600000
+EXCERPT_JOIN = " [...] "
 # Wikimedia asks automated clients to identify themselves; anonymous browser-like agents are throttled first.
 WIKI_AGENT = "UVT-Fact-Checker/%s (https://github.com/id10tmau5/uvt-fact-checker)" % __version__
 BACKENDS = ("searxng", "brave", "tavily", "duckduckgo", "wikipedia")
@@ -336,6 +337,13 @@ def relevance(text, claim):
     return sum(1 for word in set(keywords(claim)) if word in found)
 
 
+def mentions_all(text, names):
+    """Return True when a text mentions every name (matched on the last word, e.g. the surname)."""
+    found = set(re.findall(r"[a-z0-9][a-z0-9'-]+", str(text or "").lower()))
+    tokens = [re.findall(r"[a-z0-9][a-z0-9'-]+", str(name or "").lower()) for name in names]
+    return bool(tokens) and all(words and words[-1] in found for words in tokens)
+
+
 def is_entity_page(title, entities):
     """Return True when a result's title is one of the named entities (e.g. its encyclopedia article)."""
     name = re.sub(r"\s+(?:-|\u2013|\|)\s+.*$", "", str(title or "")).strip().casefold()
@@ -361,5 +369,5 @@ def relevant_excerpt(page_text, claim, limit=1200):
             scored.append((score, -index, paragraph))
     scored.sort(reverse=True)
     chosen = sorted(scored[:4], key=lambda item: -item[1])     # back to page order
-    excerpt = " [...] ".join(item[2] for item in chosen)
+    excerpt = EXCERPT_JOIN.join(item[2] for item in chosen)
     return excerpt[:limit]

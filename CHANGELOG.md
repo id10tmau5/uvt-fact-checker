@@ -33,6 +33,10 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   sees them; Wikipedia is searched by the names in a claim, identifies itself, reads pages one at a time and waits out
   one HTTP 429 before being skipped; published fact checks are looked up once for all claims, shared between the claims
   they cover, and their articles are read; "nothing found" verdicts are always Low confidence.
+- **Repeatable claim lists:** after the first extraction a completeness check asks for claims that were left out, so
+  a smaller fallback model no longer returns half the claims of the previous run.
+- **Tighter matching:** a source must be on topic in a single passage, not across a whole page; a fact check is
+  attached when it names everyone in the claim; the report quotes the statement each fact check actually reviewed.
 - **Report detail:** `Research Mode` names the sources that actually contributed; claims that were found but not
   researched are listed; `Attempted Models` is grouped per model; the shareable source list shows cited sources first;
   transcript markers every 15 seconds; redirect markers are removed from the canonical URL.
