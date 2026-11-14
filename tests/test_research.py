@@ -632,5 +632,36 @@ class FifthDeviceRunTests(EngineCase):
         self.assertEqual(result["mode"], "duckduckgo")
 
 
+class SixthDeviceRunTests(EngineCase):
+    """Behaviour added after the sixth on-device run."""
+
+    def pooled(self, **settings):
+        engine, _ = self.engine("deepseek", **settings)
+        pages = {
+            "https://fc.example/std": "Snopes confirmed emails in which Epstein wrote about Bill Gates and an infection.",
+            "https://fc.example/moderna": "Neither Bill Gates nor Jeffrey Epstein ever spoke about pandemic simulations, the files show.",
+        }
+        engine._page_excerpt = lambda url, claim, allow_private: pages.get(url, "")
+        for url, text in (("https://fc.example/std", "Epstein emails claimed Bill Gates got an STD"),
+                          ("https://fc.example/moderna", "Bill Gates and Jeffrey Epstein are connected through Moderna"),
+                          ("https://fc.example/sim", "Bill Gates discussed a pandemic simulation with Jeffrey Epstein")):
+            engine._factcheck_pool[url] = {"url": url, "claim_text": text, "title": "", "publisher": "P", "rating": "False", "date": ""}
+        claim = {"claim": "Bill Gates and Jeffrey Epstein spoke about pandemic simulations in 2015", "queries": [],
+                 "entities": ["Bill Gates", "Jeffrey Epstein"]}
+        return engine, claim
+
+    def test_fact_checks_sharing_only_names_need_an_on_topic_article(self):
+        engine, claim = self.pooled()
+        urls = [m["url"] for m in engine._factcheck_matches(claim)]
+        self.assertEqual(urls, ["https://fc.example/sim", "https://fc.example/moderna"])   # the STD story is dropped
+
+    def test_without_page_reading_the_looser_rule_still_applies(self):
+        engine, claim = self.pooled(fetch_pages=False)
+        self.assertEqual(len(engine._factcheck_matches(claim)), 3)
+
+    def test_review_prompt_counts_leading_questions_as_claims(self):
+        self.assertIn("A question that presents something as fact is a claim too", research.REVIEW_SYSTEM)
+
+
 if __name__ == "__main__":
     unittest.main()

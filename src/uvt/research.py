@@ -69,7 +69,9 @@ REVIEW_SYSTEM = (
     "You review a claim list for completeness. An earlier pass listed the checkable factual claims in part of a "
     "video transcript, and such passes often stop early. Read the whole transcript part again and return ONLY "
     "checkable factual claims that are missing from the list: assertions about named people, organisations, "
-    "products, events, dates or numbers, including ones made in passing. Do not repeat or rephrase a listed claim, "
+    "products, events, dates or numbers, including ones made in passing. A question that presents something as "
+    "fact is a claim too: 'Who in his turn was a roommate of X?' asserts that the person was X's roommate. "
+    "Do not repeat or rephrase a listed claim, "
     "and return an empty list when nothing is missing. The transcript comes from speech recognition, so write "
     "names with their most likely correct spelling. " + _UNTRUSTED_NOTE + "\n\n"
     "Reply with ONLY a JSON object, no prose:\n"
@@ -539,16 +541,30 @@ class ResearchEngine:
     def _factcheck_matches(self, claim):
         """Return the pooled fact checks that are about this claim, best match first."""
         self._factcheck_lookup(claim)            # cached after the prefetch; a no-op without a key
-        scored = []
         needed = websearch.needed_relevance(claim["claim"])
         names = claim.get("entities") or []
+        candidates = []
         for order, match in enumerate(self._factcheck_pool.values()):
             text = "%s %s" % (match["claim_text"], match["title"])
             score = websearch.relevance(text, claim["claim"])
-            # A fact check is about this claim when it shares enough of its words, or names everyone in it.
+            # A fact check is a candidate when it shares enough of the claim's words, or names everyone in it.
             if score >= needed or (len(names) >= 2 and websearch.mentions_all(text, names)):
-                scored.append((-score, order, match))
-        matches = [item[2] for item in sorted(scored, key=lambda item: item[:2])[:MAX_FACTCHECKS_PER_CLAIM]]
+                candidates.append((score, order, match, websearch.on_topic(text, claim["claim"], names)))
+        unsure = [item[2]["url"] for item in candidates if not item[3]]
+        confirmed = set()
+        if unsure and self.settings.get("fetch_pages", True):
+            # Sharing names is not sharing a subject: a fact check about Epstein's emails names Gates and
+            # Epstein but says nothing about pandemic simulations. Its article decides.
+            allow_private = bool((self.settings.get("base_urls") or {}).get("allow_private_pages"))
+            with ThreadPoolExecutor(max_workers=min(4, len(unsure))) as pool:
+                excerpts = list(pool.map(lambda url: self._page_excerpt(url, claim["claim"], allow_private), unsure))
+            for url, excerpt in zip(unsure, excerpts):
+                if any(websearch.on_topic(passage, claim["claim"], names) for passage in excerpt.split(websearch.EXCERPT_JOIN)):
+                    confirmed.add(url)
+        elif unsure:
+            confirmed = set(unsure)              # pages are not read: keep the old, looser rule
+        kept = [item for item in candidates if item[3] or item[2]["url"] in confirmed]
+        matches = [item[2] for item in sorted(kept, key=lambda item: (-item[0], item[1]))[:MAX_FACTCHECKS_PER_CLAIM]]
         if matches:
             console.status("FACTS", "%d published fact check(s) match this claim." % len(matches))
         return matches
