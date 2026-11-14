@@ -101,13 +101,14 @@ function Find-Python {
 function Get-Archive {
     param([string]$Python)
     $archive = Join-Path $ScriptDir 'dist\uvt.pyz'
-    if (-not (Test-Path -LiteralPath $archive)) {
-        $builder = Join-Path $ScriptDir 'scripts\build.py'
-        if (-not (Test-Path -LiteralPath $builder)) {
-            throw 'dist\uvt.pyz is missing and scripts\build.py is not available to build it.'
-        }
+    $builder = Join-Path $ScriptDir 'scripts\build.py'
+    if ((Test-Path -LiteralPath $builder) -and (Test-Path -LiteralPath (Join-Path $ScriptDir 'src\uvt'))) {
+        # Always rebuild in a source checkout so a pull followed by a re-install is never stale.
         Write-Status 'INFO' 'Building the single-file app...'
         Invoke-Step -Exe $Python -Arguments @($builder, 'build')
+    }
+    elseif (-not (Test-Path -LiteralPath $archive)) {
+        throw 'dist\uvt.pyz is missing and scripts\build.py is not available to build it.'
     }
     return $archive
 }

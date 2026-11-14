@@ -243,6 +243,7 @@ class DepsTests(unittest.TestCase):
             commands, notes = deps.repair_plan()
             flat = [" ".join(c) for c in commands]
             self.assertTrue(any("python-numpy python-torch" in c for c in flat))             # native Termux packages kept
+            self.assertEqual(flat[0], "pkg upgrade -y")                                      # never a partial upgrade
             self.assertTrue(any(c.endswith("--no-deps openai-whisper") for c in flat))
             self.assertFalse(any("numba" in c for c in flat))                                # Numba is never installed
             env.IS_TERMUX, env.in_virtualenv = False, lambda: False

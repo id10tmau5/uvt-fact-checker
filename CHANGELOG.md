@@ -79,6 +79,13 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - Claim timestamps are taken from real Whisper segments; source ranking follows the specified hierarchy.
 - A package that is installed but broken is caught before the download (real import check, cached).
 
+### Fixed during the first on-device test
+
+- The Termux installer upgraded ffmpeg on its own, which left it unable to start on a device with other packages
+  out of date. Working packages are now left alone; when something is missing the whole system is upgraded first.
+- `uvt --doctor` and the pre-job check now run ffmpeg instead of only looking for it, so a broken one is reported.
+- Install instructions cover signing in to the private repository.
+
 ### Security
 
 - The web page's Markdown renderer emits each token once (a crafted source URL could previously inject an event
