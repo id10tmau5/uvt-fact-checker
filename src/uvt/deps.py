@@ -39,6 +39,23 @@ TERMUX_PKGS_ML = ["python-numpy", "python-torch", "rust", "binutils", "cmake", "
 TERMUX_PIP = ["yt-dlp", "more-itertools", "tiktoken", "tqdm", "regex"]
 
 
+def _check_command(command):
+    """Check that a command exists AND starts (a present-but-unlinkable ffmpeg is still broken)."""
+    path = shutil.which(command)
+    if not path:
+        return {"name": command, "kind": "command", "ok": False, "detail": "not found on PATH"}
+    try:
+        result = subprocess.run([path, "-version"], capture_output=True, text=True, errors="replace", timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {"name": command, "kind": "command", "ok": False, "detail": "cannot start: %s" % exc}
+    if result.returncode != 0:
+        lines = (result.stderr or result.stdout or "").strip().splitlines()
+        hint = " Fix with: pkg upgrade -y" if env.IS_TERMUX else ""
+        return {"name": command, "kind": "command", "ok": False,
+                "detail": "installed but cannot start: %s.%s" % (lines[0][:160] if lines else "exit code %s" % result.returncode, hint)}
+    return {"name": command, "kind": "command", "ok": True, "detail": path}
+
+
 def check(deep=False):
     """Return a list of {'name', 'kind', 'ok', 'detail'} for every dependency.
 
@@ -48,8 +65,7 @@ def check(deep=False):
     """
     results = []
     for command in COMMANDS:
-        path = shutil.which(command)
-        results.append({"name": command, "kind": "command", "ok": bool(path), "detail": path or "not found on PATH"})
+        results.append(_check_command(command))
     for module, dist in PY_MODULES:
         try:
             found = importlib.util.find_spec(module) is not None
@@ -82,7 +98,9 @@ def repair_plan(force=False):
     commands = []
     notes = []
     if env.IS_TERMUX:
-        commands.append(["pkg", "update", "-y"])
+        # Termux is a rolling release: upgrade everything first, or a freshly installed package
+        # (ffmpeg, for one) is linked against libraries newer than the ones on the device.
+        commands.append(["pkg", "upgrade", "-y"])
         commands.append(["pkg", "install", "-y"] + TERMUX_PKGS_BASE)
         commands.append(["pkg", "install", "-y", "tur-repo"])
         commands.append(["pkg", "install", "-y"] + TERMUX_PKGS_ML)

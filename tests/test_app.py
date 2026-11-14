@@ -561,6 +561,49 @@ class IntegrateTests(helpers.IsolatedCase):
         self.assertIn("Re-run with --yes", result.stdout)
         self.assertFalse(os.path.exists(os.path.join(fake_home, "app")))
 
+    def run_termux_installer(self, installed):
+        """Dry-run install.sh as Termux with fake pkg/dpkg; return its output."""
+        fake_home = os.path.join(self.home, "termux-home")
+        fake_bin = os.path.join(self.home, "termux-bin")
+        os.makedirs(fake_home, exist_ok=True)
+        os.makedirs(fake_bin, exist_ok=True)
+        with open(os.path.join(fake_bin, "dpkg"), "w") as handle:
+            handle.write("#!/bin/bash\ncase \" %s \" in *\" $2 \"*) exit 0;; esac\nexit 1\n" % " ".join(installed))
+        os.chmod(os.path.join(fake_bin, "dpkg"), 0o755)
+        environment = dict(os.environ, HOME=fake_home, UVT_HOME=fake_home, PREFIX="/data/data/com.termux/files/usr",
+                           UVT_INSTALL_DIR=os.path.join(fake_home, "app"), PATH=fake_bin + os.pathsep + os.environ["PATH"])
+        result = subprocess.run(["bash", os.path.join(helpers.ROOT, "install.sh"), "--dry-run"], capture_output=True, text=True, env=environment)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_termux_installer_leaves_working_packages_alone(self):
+        everything = "python-cryptography ffmpeg termux-api which python-numpy python-torch rust binutils cmake ninja".split()
+        output = self.run_termux_installer(everything)
+        self.assertIn("leaving them untouched", output)
+        self.assertNotIn("DRY-RUN] pkg", output)                                     # ffmpeg is never upgraded on its own
+
+    def test_termux_installer_upgrades_everything_before_adding_a_package(self):
+        output = self.run_termux_installer(["python-cryptography", "termux-api", "which", "python-numpy", "python-torch",
+                                            "rust", "binutils", "cmake", "ninja"])
+        self.assertIn("Missing Termux packages: ffmpeg", output)
+        self.assertLess(output.index("DRY-RUN] pkg upgrade -y"), output.index("DRY-RUN] pkg install -y ffmpeg"))
+        self.assertNotIn("tur-repo", output.split("DRY-RUN]", 1)[1])
+
+    def test_broken_ffmpeg_is_reported_not_just_found(self):
+        fake_bin = os.path.join(self.home, "broken-bin")
+        os.makedirs(fake_bin)
+        for name in ("ffmpeg", "ffprobe"):
+            with open(os.path.join(fake_bin, name), "w") as handle:
+                handle.write("#!/bin/bash\necho 'CANNOT LINK EXECUTABLE \"ffmpeg\": library \"libplacebo.so.387\" not found' >&2\nexit 1\n")
+            os.chmod(os.path.join(fake_bin, name), 0o755)
+        saved = os.environ["PATH"]
+        os.environ["PATH"] = fake_bin + os.pathsep + saved
+        self.addCleanup(lambda: os.environ.__setitem__("PATH", saved))
+        results = {item["name"]: item for item in deps.check()}
+        self.assertFalse(results["ffmpeg"]["ok"])
+        self.assertIn("libplacebo.so.387", results["ffmpeg"]["detail"])
+        self.assertIn("ffmpeg", deps.missing(deps.check()))
+
     def test_termux_hooks(self):
         shortcuts = os.path.join(self.home, ".shortcuts")
         os.makedirs(shortcuts)

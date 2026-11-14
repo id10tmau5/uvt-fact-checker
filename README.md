@@ -32,6 +32,12 @@ bash ~/uvt-fact-checker/install.sh
 uvt --doctor
 ```
 
+The repository is private, so sign in once first: `pkg install gh && gh auth login -h github.com -p https -w`,
+then use `gh repo clone id10tmau5/uvt-fact-checker ~/uvt-fact-checker` in place of `git clone`.
+
+Termux packages that already work are left untouched. If any are missing, the installer runs `pkg upgrade` for the
+whole system first, because Termux does not support upgrading one package at a time (doing so breaks ffmpeg).
+
 The installer uses Termux's own NumPy and PyTorch packages and creates:
 
 | What | Where |
@@ -201,6 +207,7 @@ keys. Keys are sent in request headers, never in URLs.
 | Symptom | Try |
 | --- | --- |
 | "The video could not be downloaded" | `uvt --update`, then try again |
+| `CANNOT LINK EXECUTABLE "ffmpeg"` on Termux | `pkg upgrade -y` (a single package was upgraded against old libraries) |
 | Anything about missing or broken modules | `uvt --doctor`, then `uvt --repair` |
 | `pip check` complains about Numba on Termux | Expected. UVT ships a small Numba stand-in because native Numba does not build there |
 | Whisper model fails to load | `uvt --clear-cache` to re-download it |

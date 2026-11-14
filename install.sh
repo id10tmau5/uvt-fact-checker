@@ -23,6 +23,7 @@ SKIP_DEPS=0
 FORCE_HOOKS=0
 PLATFORM=""
 PYTHON=""
+TERMUX_PACKAGES=(python-cryptography ffmpeg termux-api which python-numpy python-torch rust binutils cmake ninja)
 
 # Print a tagged status line.
 say() { printf '[%s] %s\n' "$1" "$2"; }
@@ -114,26 +115,52 @@ find_python() {
     die "Python 3.9+ was not found. Install it with your package manager, e.g.:  sudo apt-get install -y python3 python3-venv"
 }
 
-# Build dist/uvt.pyz if it is not there yet.
+# Build dist/uvt.pyz from the sources. In a source checkout it is always rebuilt,
+# so a 'git pull' followed by a re-install can never install a stale build.
 ensure_archive() {
-    if [[ ! -f "$SCRIPT_DIR/dist/uvt.pyz" ]]; then
-        [[ -f "$SCRIPT_DIR/scripts/build.py" ]] || die "dist/uvt.pyz is missing and scripts/build.py is not available to build it."
+    if [[ -f "$SCRIPT_DIR/scripts/build.py" && -d "$SCRIPT_DIR/src/uvt" ]]; then
         say "INFO" "Building the single-file app..."
         run "$PYTHON" "$SCRIPT_DIR/scripts/build.py" build
+    elif [[ ! -f "$SCRIPT_DIR/dist/uvt.pyz" ]]; then
+        die "dist/uvt.pyz is missing and scripts/build.py is not available to build it."
     fi
+}
+
+# Print the names of the given Termux packages that are not installed, one per line.
+termux_missing_packages() {
+    local name=""
+    for name in "$@"; do
+        dpkg -s "$name" >/dev/null 2>&1 || printf '%s\n' "$name"
+    done
 }
 
 # Termux: native packages first (NumPy/PyTorch come from pkg, never from pip),
 # then the pure-Python pieces. Numba is deliberately not installed.
 install_termux_deps() {
-    say "INFO" "Termux packages: python-cryptography ffmpeg termux-api tur-repo python-numpy python-torch (+ build tools)"
-    confirm "Install or update these packages now?" || { say "INFO" "Cancelled."; exit 2; }
-    run pkg update -y
-    run pkg install -y python-cryptography ffmpeg termux-api which
-    run pkg install -y tur-repo
-    run pkg install -y python-numpy python-torch rust binutils cmake ninja
+    local missing=()
+    local name=""
+    while IFS= read -r name; do
+        [[ -n "$name" ]] && missing+=("$name")
+    done < <(termux_missing_packages "${TERMUX_PACKAGES[@]}")
+
+    if [[ ${#missing[@]} -eq 0 ]]; then
+        # Packages that already work are left exactly as they are.
+        say "INFO" "All required Termux packages are already installed; leaving them untouched."
+    else
+        say "INFO" "Missing Termux packages: ${missing[*]}"
+        say "INFO" "Termux is a rolling release: installing one new package against old libraries breaks programs"
+        say "INFO" "(for example ffmpeg), so ALL installed packages are upgraded first with 'pkg upgrade'."
+        confirm "Upgrade all Termux packages and install the missing ones now?" || { say "INFO" "Cancelled."; exit 2; }
+        run pkg upgrade -y
+        if [[ " ${missing[*]} " == *" python-numpy "* || " ${missing[*]} " == *" python-torch "* ]]; then
+            run pkg install -y tur-repo
+        fi
+        run pkg install -y "${missing[@]}"
+    fi
+    say "INFO" "Python packages: yt-dlp (upgraded), more-itertools, tiktoken, tqdm, regex, openai-whisper"
     run "$PYTHON" -m pip install setuptools-rust
-    run "$PYTHON" -m pip install --upgrade yt-dlp more-itertools tiktoken tqdm regex
+    run "$PYTHON" -m pip install --upgrade yt-dlp
+    run "$PYTHON" -m pip install more-itertools tiktoken tqdm regex
     run "$PYTHON" -m pip install --no-deps openai-whisper
 }
 
@@ -198,6 +225,12 @@ install_hooks() {
 report_result() {
     if ! command -v ffmpeg >/dev/null 2>&1; then
         say "WARNING" "ffmpeg is not installed. Install it with your package manager, e.g.:  sudo apt-get install -y ffmpeg"
+    elif [[ "$DRY_RUN" -eq 0 ]] && ! ffmpeg -version >/dev/null 2>&1; then
+        if [[ "$PLATFORM" == "termux" ]]; then
+            say "WARNING" "ffmpeg is installed but cannot start (its libraries are out of step). Fix it with:  pkg upgrade -y"
+        else
+            say "WARNING" "ffmpeg is installed but cannot start. Reinstall it with your package manager."
+        fi
     fi
     if [[ "$DRY_RUN" -eq 1 ]]; then
         say "OK" "Dry run finished. Nothing was changed."
