@@ -19,6 +19,7 @@ import time
 import traceback
 
 TAG_WIDTH = 11
+IN_PLACE_WIDTH = 52      # timer lines stay this short so rotating a phone does not re-wrap them
 _sinks = []
 _lock = threading.Lock()
 _debug = False
@@ -189,7 +190,8 @@ def _write_in_place(tag, text):
     global _line_dirty
     line = ("[" + tag + "]").ljust(TAG_WIDTH) + text
     with _lock:
-        sys.stdout.write("\r" + line[: terminal_width() - 1].ljust(terminal_width() - 1))
+        width = min(terminal_width() - 1, IN_PLACE_WIDTH)
+        sys.stdout.write("\r" + line[:width].ljust(width))
         sys.stdout.flush()
         _line_dirty = True
 

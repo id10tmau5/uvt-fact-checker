@@ -94,8 +94,11 @@ matching, Google quota ids and the presence of a retry delay.
 Transcript and evidence text are wrapped in tags and the prompts tell the model to treat them as data, since a video
 or a web page can contain text that looks like instructions.
 
-If provider web search is unavailable (HTTP 400/404, for example not enabled for the account) the engine switches to
-its own retrieval for the rest of the run; a temporary outage only moves that one claim. Either way the report says
+If provider web search is unavailable (HTTP 400/404, or a 429 saying it is outside the key's quota) the engine
+switches to its own retrieval for the rest of the run, and the models stay available for ordinary requests. Its own
+retrieval walks the configured backends, then DuckDuckGo, then Wikipedia; a backend that fails is skipped for the
+rest of the run, and a claim with no retrievable sources gets a verdict from model knowledge that is labelled as
+such. For a temporary outage of provider search only that one claim moves. Either way the report says
 so. A claim that cannot be researched (including one the provider declines) is marked as such and the others
 continue, but after two claims in a row fail because every model failed, the remaining claims and the summary are
 skipped rather than retried for minutes. An authentication error stops the analysis at once.

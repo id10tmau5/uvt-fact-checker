@@ -108,6 +108,11 @@ class MockHandler(BaseHTTPRequestHandler):
         if action == "timeout":
             time.sleep(2.5)
             self._reply(200, {})
+        elif action == "captcha":
+            self._reply(200, b"<html><body>Unfortunately, bots use DuckDuckGo too. Please complete the following challenge "
+                             b"to confirm this search was made by a human. anomaly-modal</body></html>", "text/html")
+        elif action == "no-results":
+            self._reply(200, {"query": {"search": []}, "results": [], "web": {"results": []}})
         elif action == "empty":
             return self._empty(key)
         elif action == "block":
@@ -173,8 +178,17 @@ class MockHandler(BaseHTTPRequestHandler):
             if service == "deepseek":
                 return self._reply(200, {"data": [{"id": "deepseek-chat"}, {"id": "deepseek-reasoner"}]})
             return self._reply(200, {"data": [{"id": "nomic-embed-text"}, {"id": "qwen3:8b"}, {"id": "llama3"}]})
-        if service in ("searxng", "brave", "ddg", "factcheck") and self._scripted(service):
+        if service in ("searxng", "brave", "ddg", "factcheck", "wikipedia") and not path.startswith("/wikipedia/wiki/") and self._scripted(service):
             return
+        if service == "wikipedia" and path.endswith("/api.php"):
+            return self._reply(200, {"query": {"search": [
+                {"title": "IG Farben", "snippet": "<span class=\"searchmatch\">IG Farben</span> was a German chemical conglomerate, seized by the Allies in 1945.",
+                 "timestamp": "2026-09-01T10:00:00Z"},
+                {"title": "Moderna", "snippet": "Moderna, Inc. is an American company founded in 2010 in Cambridge, Massachusetts.", "timestamp": "2026-10-02T10:00:00Z"}]}})
+        if service == "wikipedia":
+            body = ("<html><body><p>IG Farben was a German chemical and pharmaceutical conglomerate formed in 1925 and broken up after 1945.</p>"
+                    "<p>Moderna was founded in 2010 in Cambridge, Massachusetts, and Stephane Bancel became CEO in 2011.</p></body></html>")
+            return self._reply(200, body.encode(), "text/html; charset=utf-8")
         if service == "searxng":
             return self._reply(200, {"results": [
                 {"title": "Moderna leadership", "url": self._source(1), "content": "Bancel has been CEO since 2011.", "publishedDate": "2024-01-02T00:00:00"},
@@ -262,7 +276,7 @@ def start():
 def base_urls(state):
     """Return the settings 'base_urls' block that points UVT at the mocks."""
     urls = {name: state.url(name) for name in ("openai", "xai", "anthropic", "gemini", "deepseek", "perplexity", "local",
-                                              "searxng", "brave", "tavily", "factcheck")}
+                                              "searxng", "brave", "tavily", "factcheck", "wikipedia")}
     urls["duckduckgo"] = state.url("ddg")
     urls["google_factcheck"] = state.url("factcheck")
     urls["allow_private_pages"] = "1"

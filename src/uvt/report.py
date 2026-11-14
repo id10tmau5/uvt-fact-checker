@@ -171,6 +171,9 @@ def build_report(meta, research, transcript, segments, failure_note=""):
         if not research.get("grounded"):
             out.extend(["> **Not source-grounded.** No live sources were consulted for this report. The verdicts "
                         "below reflect the model's own knowledge and should be treated as leads, not findings.", ""])
+        if research.get("grounded") and research.get("ungrounded_claims"):
+            out.extend(["> **Partly source-grounded.** No live sources could be retrieved for %d of %d claims; those verdicts "
+                        "rest on the model's own knowledge and are marked below." % (research["ungrounded_claims"], len(claims)), ""])
         if research.get("incomplete"):
             out.extend(["> **Incomplete analysis.** Parts of the research failed (details below), so this report is a "
                         "partial result.", ""])
@@ -231,8 +234,10 @@ def build_report(meta, research, transcript, segments, failure_note=""):
             if claim.get("sources"):
                 numbers = sorted(index[source["url"]] for source in claim["sources"])
                 out.append("- **Sources:**%s" % _refs(numbers))
+            elif claim.get("failed"):
+                out.append("- **Sources:** none (this claim was not researched)")
             else:
-                out.append("- **Sources:** none found")
+                out.append("- **Sources:** none found. This verdict rests on the model's own knowledge, not on live sources.")
             out.append("")
         if research.get("skipped_claims"):
             out.extend(["*%d lower-priority or unverifiable claim(s) were identified but not researched "

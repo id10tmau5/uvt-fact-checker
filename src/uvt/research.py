@@ -37,6 +37,7 @@ MODE_LABELS = {
     "brave": websearch.BACKEND_LABELS["brave"],
     "tavily": websearch.BACKEND_LABELS["tavily"],
     "duckduckgo": websearch.BACKEND_LABELS["duckduckgo"],
+    "wikipedia": websearch.BACKEND_LABELS["wikipedia"],
     "none": "Model knowledge only (no live sources)",
 }
 
@@ -340,6 +341,7 @@ class ResearchEngine:
         self.mode = self._choose_mode(settings.get("research_mode") or "auto")
         self._fallback_backends = [b for b in websearch.available_backends(settings, keystore) if b != self.mode]
         self._page_cache = {}
+        self._dead_backends = set()
         self.failed_chunks = 0
 
     def _choose_mode(self, requested):
@@ -437,7 +439,7 @@ class ResearchEngine:
                 self.keystore = _WithoutKey(self.keystore, "google_factcheck")    # do not retry a rejected key
             return []
         if matches:
-            console.status("FACTCHECK", "%d published fact check(s) match this claim." % len(matches))
+            console.status("FACTS", "%d published fact check(s) match this claim." % len(matches))
         return matches
 
     def _page_excerpt(self, url, claim_text, allow_private):
@@ -471,13 +473,15 @@ class ResearchEngine:
         """Try the chosen backend, then the other configured ones."""
         order = [first_backend] + [b for b in self._fallback_backends if b != first_backend]
         for backend in order:
-            if backend not in websearch.BACKENDS:
+            if backend not in websearch.BACKENDS or backend in self._dead_backends:
                 continue
             try:
                 with console.Ticker("SEARCH", "Searching %s and reading sources" % MODE_LABELS[backend]):
                     rows = self._search_sources(claim, backend)
             except (net.ApiError, ValueError) as exc:
-                self._warn("%s search failed (%s)." % (MODE_LABELS[backend], exc))
+                # Do not knock on a closed door for every remaining claim (bot checks, bad keys, outages).
+                self._dead_backends.add(backend)
+                self._warn("%s search failed (%s); it is skipped for the rest of this run." % (MODE_LABELS[backend], exc))
                 continue
             if rows:
                 console.status("SEARCH", "%d source(s) found." % len(rows))
@@ -539,12 +543,14 @@ class ResearchEngine:
                         sources.append({"url": cite["url"], "title": cite.get("title") or "", "date": cite.get("date") or "",
                                         "tier": websearch.source_tier(cite["url"])})
             except AllModelsFailed as exc:
-                kind = getattr(exc.last_error, "kind", "")
+                kinds = exc.kinds()
                 used_mode = self._fallback_backends[0]
-                if kind in (net.BAD_REQUEST, net.NOT_FOUND):
-                    # e.g. web search is not enabled for this key: it will not work for later claims either.
-                    self._warn("%s web search is not available (%s); using %s for this run." % (
-                        self.provider.label, exc.last_error or exc, MODE_LABELS[used_mode]))
+                if kinds & {net.QUOTA, net.BAD_REQUEST, net.NOT_FOUND}:
+                    # Web search is not included in this key's plan, or not enabled: later claims would fail too.
+                    cause = exc.first_of(net.QUOTA) or exc.first_of(net.BAD_REQUEST) or exc.last_error or exc
+                    reason = "it is not included in this API key's quota" if net.QUOTA in kinds else "it is not enabled"
+                    self._warn("%s web search is not available for this run: %s (%s). Using %s instead." % (
+                        self.provider.label, reason, cause, MODE_LABELS[used_mode]))
                     self.mode = used_mode
                     self._fallback_backends = self._fallback_backends[1:]
                 else:
@@ -561,8 +567,14 @@ class ResearchEngine:
                     row["tier"] = websearch.source_tier(row["url"])
                     sources.append(row)
             sources = sources[: MAX_SOURCES_PER_CLAIM + len(matches)]
-            evidence_user = user + "\n\nEvidence:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources)
-            data, result = self._ask_json(VERDICT_SYSTEM_EVIDENCE, evidence_user, "claim verdict")
+            if sources:
+                evidence_user = user + "\n\nEvidence:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources)
+                data, result = self._ask_json(VERDICT_SYSTEM_EVIDENCE, evidence_user, "claim verdict")
+            else:
+                # Nothing could be retrieved. An honest, clearly labelled answer from the model's own
+                # knowledge is more useful than "unverifiable" for every claim.
+                used_mode = "none"
+                data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict")
         elif result is None:
             data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict")
 
@@ -575,6 +587,7 @@ class ResearchEngine:
         claim.update(verdict)
         claim["sources"] = sources
         claim["factchecks"] = matches
+        claim["grounded"] = used_mode != "none"
         return claim
 
     # -- stage 3: synthesis ------------------------------------------------
@@ -675,6 +688,7 @@ class ResearchEngine:
             "failed_chunks": self.failed_chunks,
             "synthesis": synthesis,
             "incomplete": bool(failed or self.failed_chunks or not synthesis),
+            "ungrounded_claims": sum(1 for claim in chosen if not claim.get("failed") and not claim.get("grounded", True)),
             "warnings": list(dict.fromkeys(self.warnings)),
             "grounded": self.mode != "none",
         }

@@ -178,8 +178,15 @@ switches providers on its own. The report's `Model` line names only models that 
 | `searxng` | Your SearXNG instance (`uvt --set searxng_url=https://...`; JSON output must be enabled in SearXNG) |
 | `brave` | Brave Search API (add the key under `uvt --keys`) |
 | `tavily` | Tavily Search API (add the key under `uvt --keys`) |
-| `duckduckgo` | Keyless fallback that reads DuckDuckGo's HTML results; can break or be rate limited |
+| `duckduckgo` | Keyless fallback that reads DuckDuckGo's HTML results; often blocked by a "human check" on phones |
+| `wikipedia` | Keyless reference search through Wikipedia's public API; always available as the last resort |
 | `none` | No live sources; the report is clearly marked as not source-grounded |
+
+When the chosen source fails, UVT works down the list: other configured backends, DuckDuckGo, then Wikipedia. A
+backend that fails once is skipped for the rest of the run. If nothing at all can be retrieved for a claim, the
+verdict comes from the model's own knowledge and the report says so for that claim. If the provider answers that web
+search is outside your API key's quota (Gemini's free tier does this), UVT switches to its own retrieval once and
+keeps using the provider for everything else. For the best evidence, set up SearXNG or add a Brave or Tavily key.
 
 Google Fact Check Tools is queried per claim whenever its key is saved; it is optional. Source links in a report
 always come from what was retrieved, never from model prose, and results are ranked official > academic > news
@@ -213,7 +220,7 @@ Stored in `settings.json` in the config folder (`~/.config/uvt`, or `%APPDATA%\U
 | `export_dir` | `auto` | Copy reports here; `auto` = Android `Documents/UVT`, empty = off |
 | `auto_open` | `false` | Open each report when finished |
 | `threads` | `0` | CPU threads for Whisper (0 = automatic; Termux always uses 1) |
-| `http_timeout` | `120` | Seconds before an API request is abandoned |
+| `http_timeout` | `90` | Seconds before an API request is abandoned |
 | `factcheck_language` | | Language filter for Google Fact Check |
 | `base_urls.<service>` | | Endpoint override (proxies, testing) |
 
