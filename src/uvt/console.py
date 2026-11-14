@@ -184,17 +184,30 @@ def format_elapsed(seconds):
     return "%d:%02d" % (minutes, secs)
 
 
+def _write_in_place(tag, text):
+    """Rewrite the current terminal line (used for timers); the text is cut to fit the screen."""
+    global _line_dirty
+    line = ("[" + tag + "]").ljust(TAG_WIDTH) + text
+    with _lock:
+        sys.stdout.write("\r" + line[: terminal_width() - 1].ljust(terminal_width() - 1))
+        sys.stdout.flush()
+        _line_dirty = True
+
+
 class Ticker:
     """Show that a slow phase is alive without printing a line every second.
 
-    On a terminal it rewrites one line in place with the elapsed time. For
-    listeners (web UI) and non-terminals it reports every sink_interval seconds.
+    On a terminal it rewrites one line in place. The timer comes FIRST so it
+    stays visible on a narrow phone screen (the label is what gets cut off).
+    With a limit it also counts down to the timeout. For listeners (web UI)
+    and non-terminals it reports every sink_interval seconds.
     """
 
-    def __init__(self, tag, label, sink_interval=20):
+    def __init__(self, tag, label, sink_interval=20, limit=None):
         self.tag = tag
         self.label = label
         self.sink_interval = sink_interval
+        self.limit = limit
         self._stop = threading.Event()
         self._thread = None
         self._start = 0.0
@@ -218,23 +231,24 @@ class Ticker:
         """Return seconds since the ticker started."""
         return time.time() - self._start
 
+    def timer_text(self, elapsed):
+        """Return '0:45 elapsed' or, with a limit, '0:45 elapsed, times out in 1:15'."""
+        text = format_elapsed(elapsed) + " elapsed"
+        if self.limit:
+            text += ", times out in " + format_elapsed(max(0, self.limit - elapsed))
+        return text
+
     def _run(self):
-        """Background loop that refreshes the elapsed-time line."""
-        global _line_dirty
+        """Background loop that refreshes the timer line."""
         last_sink = 0.0
         is_tty = sys.stdout.isatty()
         while not self._stop.wait(1.0):
             elapsed = self.elapsed()
             if is_tty:
-                line = ("[" + self.tag + "]").ljust(TAG_WIDTH) + self.label
-                line += "... " + format_elapsed(elapsed) + " elapsed"
-                with _lock:
-                    sys.stdout.write("\r" + line[: terminal_width() - 1])
-                    sys.stdout.flush()
-                    _line_dirty = True
+                _write_in_place(self.tag, self.timer_text(elapsed) + " | " + self.label)
             if elapsed - last_sink >= self.sink_interval:
                 last_sink = elapsed
-                message = self.label + "... " + format_elapsed(elapsed) + " elapsed"
+                message = self.label + "... " + self.timer_text(elapsed)
                 _write_log("[" + self.tag + "] " + message)
                 with _lock:
                     sinks = list(_sinks)
@@ -245,6 +259,24 @@ class Ticker:
                         pass
                 if not is_tty and not sinks:
                     _emit(format_status(self.tag, message))
+
+
+def countdown(tag, label, seconds):
+    """Wait for a number of seconds while showing a live countdown on a terminal."""
+    remaining = int(round(seconds))
+    if remaining <= 0:
+        return
+    is_tty = sys.stdout.isatty()
+    deadline = time.time() + seconds
+    while True:
+        left = deadline - time.time()
+        if left <= 0:
+            break
+        if is_tty:
+            _write_in_place(tag, "%s in %ds" % (label, int(left) + 1))
+        time.sleep(min(1.0, left))
+    with _lock:
+        _clear_ticker_line()
 
 
 def ask(prompt, default=""):

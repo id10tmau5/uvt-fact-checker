@@ -85,6 +85,12 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   out of date. Working packages are now left alone; when something is missing the whole system is upgraded first.
 - `uvt --doctor` and the pre-job check now run ffmpeg instead of only looking for it, so a broken one is reported.
 - Install instructions keep the public-repository commands and add a section for a private repository.
+- Waiting lines put the timer first (it was cut off on a phone-width screen), count down to the request timeout,
+  and count down each retry delay.
+- A Gemini outage held a job for 11 minutes: a timed-out request now moves to the next model instead of retrying,
+  one request is capped at five minutes, and fallback tries another model tier before older siblings.
+- Provider error lines show the provider's sentence once instead of repeating status codes around it.
+- Facebook titles ("63K views · 28K reactions | ... | page name") are cleaned for the report and the filename.
 
 ### Security
 

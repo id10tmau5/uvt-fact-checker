@@ -21,6 +21,7 @@ BACKOFF_SECONDS = (5, 15, 30)
 MAX_ATTEMPTS_PER_MODEL = 3
 MAX_MODELS_PER_CALL = 4
 MAX_RETRY_WAIT = 60
+MAX_CALL_SECONDS = 300      # one question to the provider may not hold the job longer than this
 QUALITY_ORDER = {
     "fast": ("fast", "balanced", "best"),
     "balanced": ("balanced", "fast", "best"),
@@ -118,10 +119,14 @@ class Provider:
             tier = self.tier_of(model_id)
             if tier in tiers and model_id not in tiers[tier]:
                 tiers[tier].append(model_id)
-        ordered = []
-        for tier in QUALITY_ORDER.get(self.quality, QUALITY_ORDER["balanced"]):
-            ordered.extend(sorted(tiers[tier], key=self.sort_key, reverse=True))
-        return ordered
+        order = QUALITY_ORDER.get(self.quality, QUALITY_ORDER["balanced"])
+        ranked = {tier: sorted(tiers[tier], key=self.sort_key, reverse=True) for tier in order}
+        # When one model family is overloaded its siblings usually are too, so after the two
+        # newest models of the preferred tier, try the newest of each other tier before going
+        # further back in the same family.
+        head = ranked[order[0]][:2] + ranked[order[1]][:1] + ranked[order[2]][:1]
+        tail = ranked[order[0]][2:] + ranked[order[1]][1:] + ranked[order[2]][1:]
+        return head + tail
 
     def candidates(self):
         """Return the ordered list of models to try (discovered once per run)."""
@@ -182,10 +187,16 @@ class Provider:
         last_error = self._last_dead_error
         if not models:
             raise AllModelsFailed("No %s model is available any more. Last error: %s" % (self.label, last_error), last_error=last_error)
+        started = time.time()
         for index, model in enumerate(models):
             for attempt in range(1, MAX_ATTEMPTS_PER_MODEL + 1):
+                if time.time() - started > MAX_CALL_SECONDS:
+                    console.warn("Giving up on this request after %s of waiting." % console.format_elapsed(time.time() - started))
+                    raise AllModelsFailed(
+                        "No %s model answered within %s. Last error: %s" % (
+                            self.label, console.format_elapsed(MAX_CALL_SECONDS), last_error), last_error=last_error)
                 try:
-                    with console.Ticker("AI", "%s: waiting for %s" % (purpose.capitalize(), model)):
+                    with console.Ticker("AI", "%s: waiting for %s" % (purpose.capitalize(), model), limit=self.timeout):
                         try:
                             result = self.call(model, system, user, web_search=web_search, max_tokens=max_tokens)
                         except net.ApiError:
@@ -208,13 +219,14 @@ class Provider:
                     self._record(model, exc.short())
                     if exc.kind in (net.AUTH, net.BLOCKED):
                         raise
-                    if exc.kind in net.RETRYABLE and attempt < MAX_ATTEMPTS_PER_MODEL:
+                    # A request that hung until the timeout already cost minutes: try another model, not the same one.
+                    if exc.kind in net.RETRYABLE and exc.kind != net.TIMEOUT and attempt < MAX_ATTEMPTS_PER_MODEL:
                         wait = exc.retry_after or BACKOFF_SECONDS[min(attempt - 1, len(BACKOFF_SECONDS) - 1)]
                         if wait > MAX_RETRY_WAIT:
                             console.warn("%s asked for a %ds wait; trying another model instead." % (model, wait))
                             break
                         console.warn("%s: %s Retrying in %ds (%d/%d)..." % (model, exc, wait, attempt, MAX_ATTEMPTS_PER_MODEL))
-                        time.sleep(wait)
+                        console.countdown("WAIT", "Retrying %s" % model.replace("models/", ""), wait)
                         continue
                     console.warn("%s did not produce a usable response (%s)." % (model, exc))
                     if exc.kind in (net.QUOTA, net.NOT_FOUND):

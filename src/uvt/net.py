@@ -92,14 +92,20 @@ def _parse_retry_after(headers, body_json):
 
 
 def _error_text(body_json, raw_body):
-    """Pull the human-readable message (and code/status) out of an error body."""
+    """Return (text for classification, text for display) from an error body.
+
+    Classification needs every code and quota id; the user only needs the
+    provider's sentence, not "UNAVAILABLE | 503 |" repeated around it.
+    """
     pieces = []
+    display = ""
     if isinstance(body_json, dict):
         error = body_json.get("error")
         if isinstance(error, dict):
             for key in ("status", "type", "code", "message"):
                 if error.get(key):
                     pieces.append(str(error[key]))
+            display = str(error.get("message") or "")
             for detail in error.get("details") or []:
                 if isinstance(detail, dict):
                     for violation in detail.get("violations") or []:
@@ -107,12 +113,15 @@ def _error_text(body_json, raw_body):
                             pieces.append(str(violation["quotaId"]))
         elif isinstance(error, str):
             pieces.append(error)
+            display = error
         for key in ("message", "detail"):
             if isinstance(body_json.get(key), str):
                 pieces.append(body_json[key])
+                display = display or body_json[key]
     if not pieces and raw_body:
         pieces.append(raw_body[:500])
-    return " | ".join(pieces)
+        display = raw_body[:200]
+    return " | ".join(pieces), " ".join(display.split())[:300]
 
 
 def classify_rate_limit(text, retry_after):
@@ -193,12 +202,14 @@ def request_json(url, method="GET", headers=None, body=None, timeout=120, expect
         except ValueError:
             body_json = {}
         retry_after = _parse_retry_after(exc.headers, body_json)
-        text = _error_text(body_json, raw_body)
+        text, display = _error_text(body_json, raw_body)
         kind = classify_http(exc.code, text, retry_after)
-        message = "HTTP %s %s" % (exc.code, exc.reason or "")
-        if text:
-            message = message.strip() + " | " + text
-        raise ApiError(kind, message.strip(), status=exc.code, retry_after=retry_after)
+        message = "HTTP %s" % exc.code
+        if display:
+            message += ": " + display
+        elif exc.reason:
+            message += " " + str(exc.reason)
+        raise ApiError(kind, message, status=exc.code, retry_after=retry_after)
     except (socket.timeout, TimeoutError):
         raise ApiError(TIMEOUT, "The request timed out after %ss." % timeout)
     except urllib.error.URLError as exc:

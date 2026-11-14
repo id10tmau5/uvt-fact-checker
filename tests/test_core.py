@@ -35,6 +35,20 @@ class ConsoleTests(unittest.TestCase):
             self.assertTrue(line.startswith(" " * console.TAG_WIDTH) and not line.startswith(" " * (console.TAG_WIDTH + 1)), repr(line))
             self.assertLessEqual(len(line), 60)
 
+    def test_timer_comes_first_so_narrow_screens_still_show_it(self):
+        ticker = console.Ticker("AI", "Claim extraction: waiting for models/gemini-3.8-flash", limit=120)
+        self.assertEqual(ticker.timer_text(45), "0:45 elapsed, times out in 1:15")
+        self.assertEqual(ticker.timer_text(500), "8:20 elapsed, times out in 0:00")
+        self.assertEqual(console.Ticker("WHISPER", "Transcribing").timer_text(61), "1:01 elapsed")
+        line = ("[AI]".ljust(console.TAG_WIDTH) + ticker.timer_text(45) + " | " + ticker.label)[:59]     # a 60-column phone
+        self.assertIn("times out in 1:15", line)
+
+    def test_countdown_waits_and_returns(self):
+        started = time.time()
+        console.countdown("WAIT", "Retrying", 1)
+        self.assertGreaterEqual(time.time() - started, 0.9)
+        console.countdown("WAIT", "Retrying", 0)
+
     def test_long_tags_still_get_a_space(self):
         self.assertTrue(console.format_status("RESEARCH", "x").startswith("[RESEARCH] x"))
 
@@ -165,6 +179,19 @@ class MediaTests(helpers.IsolatedCase):
         prov = media.build_provenance("https://a.example/v", {"webpage_url": "https://video.fbcdn.net/v/x.mp4"})
         self.assertEqual((prov["canonical"], prov["alternates"]), ("", []))
         self.assertFalse(media.is_human_url("https://rr1.googlevideo.com/videoplayback?x=1"))
+
+    def test_titles_are_cleaned(self):
+        raw = ("63K views \u00b7 28K reactions | Moderna, IG Farben and the Maxwell Publishing Links! \u2b07\ufe0fWATCH THE WHOLE SHOW\u2b07\ufe0f\n"
+               "https://www.youtube.com/live/BPjKDzOSfWs\n@drphil @foxnews #share | Peter Giouzelis")
+        title = media.clean_title(raw, "Peter Giouzelis")
+        self.assertTrue(title.startswith("Moderna, IG Farben and the Maxwell Publishing Links!"), title)
+        self.assertNotIn("views", title)
+        self.assertNotIn("http", title)
+        self.assertNotIn("Peter Giouzelis", title)
+        self.assertEqual(report.report_filename(title)[22:], "Moderna-IG-Farben-and-the-Maxwell-Publis.md")
+        self.assertEqual(media.clean_title("A normal YouTube title", "Channel"), "A normal YouTube title")
+        self.assertEqual(media.clean_title(None), "")
+        self.assertLessEqual(len(media.clean_title("word " * 100)), 120)
 
     def test_job_dirs_are_isolated_and_stale_ones_cleaned(self):
         first, second = media.new_job_dir(), media.new_job_dir()

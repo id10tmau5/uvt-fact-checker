@@ -52,10 +52,10 @@ class RankingTests(ProviderCase):
 
     def test_gemini_numeric_version_sort_and_stable_only(self):
         ranked = self.make("gemini").candidates()
-        self.assertEqual(ranked[:3], ["models/gemini-3.10-flash", "models/gemini-3.7-flash", "models/gemini-3.6-flash"])
+        self.assertEqual(ranked, ["models/gemini-3.10-flash", "models/gemini-3.7-flash", "models/gemini-3.5-flash-lite",
+                                  "models/gemini-3.5-pro", "models/gemini-3.6-flash"])     # other tiers before older siblings
         self.assertNotIn("models/gemini-3.7-flash-preview", ranked)
         self.assertNotIn("models/gemini-3.1-flash-image", ranked)
-        self.assertEqual(ranked[3], "models/gemini-3.5-flash-lite")   # lite sits behind full flash
 
     def test_anthropic_tiers_and_recency(self):
         self.assertEqual(self.make("anthropic").candidates()[:2], ["claude-sonnet-5-5", "claude-sonnet-4-5-20250929"])
@@ -123,18 +123,39 @@ class BehaviourTests(ProviderCase):
 
     def test_transient_errors_are_retried_on_same_model(self):
         for provider_id in ALL:
-            for action in ("429", "500", "502", "503", "504", "empty", "timeout"):
-                if action == "timeout" and provider_id != "gemini":
-                    continue        # one provider is enough for the slow case
+            for action in ("429", "500", "502", "503", "empty"):
                 with self.subTest(provider=provider_id, action=action):
-                    overrides = {"http_timeout": 1} if action == "timeout" else {}
-                    provider = self.make(provider_id, **overrides)
+                    provider = self.make(provider_id)
                     model = provider.candidates()[0]
                     self.state.script[self.key(provider_id, model)] = [action]
                     result = provider.generate(SYSTEM, "text")
                     self.assertEqual(result.model, model)
                     self.assertEqual([a["outcome"] for a in provider.attempts][-1], "success")
                     self.assertEqual(len(provider.attempts), 2)
+
+    def test_timeouts_move_to_the_next_model_instead_of_waiting_again(self):
+        for action in ("timeout", "504"):
+            with self.subTest(action=action):
+                provider = self.make("gemini", http_timeout=1)
+                first, second = provider.candidates()[:2]
+                self.state.script[self.key("gemini", first)] = [action, action, action]
+                result = provider.generate(SYSTEM, "text")
+                self.assertEqual(result.model, second)
+                self.assertEqual(provider.attempts[0]["count"], 1)                    # v2.0.0 first build waited 3 x 120 s per model
+
+    def test_one_request_cannot_hold_the_job_past_its_time_budget(self):
+        from uvt.providers import base as provider_base
+
+        saved = provider_base.MAX_CALL_SECONDS
+        provider_base.MAX_CALL_SECONDS = -1
+        self.addCleanup(lambda: setattr(provider_base, "MAX_CALL_SECONDS", saved))
+        provider = self.make("gemini")
+        provider.candidates()
+        before = len(self.state.calls(":generateContent"))
+        with self.assertRaises(AllModelsFailed):
+            provider.generate(SYSTEM, "text")
+        self.assertEqual(len(self.state.calls(":generateContent")), before)
+        self.assertIn("Giving up on this request", self.log_text())
 
     def test_retries_exhausted_falls_back_to_next_model(self):
         for provider_id in ("openai", "anthropic", "gemini", "xai", "deepseek", "local", "perplexity"):
