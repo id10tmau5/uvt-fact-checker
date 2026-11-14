@@ -60,10 +60,13 @@ missing; `complete` (exit 0) only when every stage succeeded.
 An adapter supplies `discover()`, `tier_of(model)`, `sort_key(model)` and `call(model, system, user, web_search)`.
 `Provider.generate()` in `base.py` does the rest:
 
-1. Discover models once per run; rank by preferred tier, then newest. A pinned model goes first. Built-in names are
-   used only when discovery fails or finds nothing usable.
-2. Try up to four models. Per model, up to three attempts for retryable kinds (`rate_limit`, `server`, `timeout`,
-   `network`, `empty`) with 5/15/30 s backoff or the server's `Retry-After` (waits over 60 s move on instead).
+1. Discover models once per run. Order: the two newest models of the preferred tier, then the newest model of each
+   other tier, then the rest (an overloaded model family usually takes its siblings down with it). A pinned model
+   goes first. Built-in names are used only when discovery fails or finds nothing usable.
+2. Try up to four models. Per model, up to three attempts for retryable kinds (`rate_limit`, `server`, `network`,
+   `empty`) with 5/15/30 s backoff or the server's `Retry-After` (waits over 60 s move on instead). A timeout moves
+   straight to the next model, and one `generate()` call gives up after five minutes in total. Every wait shows a
+   live timer: elapsed time plus a countdown to the request timeout, and a countdown for each retry delay.
 3. `not_found`, `quota` and `bad_request` move to the next model without retrying.
 4. `auth` and `blocked` stop immediately. A safety block is never worked around.
 5. Record every attempt; credit only models that returned content; promote a working model for later calls; stop

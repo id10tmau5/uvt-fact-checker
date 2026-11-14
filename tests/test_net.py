@@ -82,7 +82,7 @@ class RequestTests(unittest.TestCase):
         with self.assertRaises(net.ApiError) as caught:
             net.request_json(self.state.url("openai/models"))
         self.assertEqual((caught.exception.kind, caught.exception.status), (net.SERVER, 503))
-        self.assertIn("scripted failure 503", str(caught.exception))
+        self.assertEqual(str(caught.exception), "HTTP 503: scripted failure 503")     # one short sentence, no repeated codes
         self.assertEqual(caught.exception.short(), "HTTP 503")
 
     def test_retry_after_header_is_parsed(self):

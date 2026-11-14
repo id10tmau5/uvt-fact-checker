@@ -75,7 +75,8 @@ def check(deep=False):
         if found and deep:
             try:
                 loaded = importlib.import_module(module)
-                entry["detail"] = "imports OK (%s)" % getattr(loaded, "__version__", "version unknown")
+                version = getattr(loaded, "__version__", None) or getattr(getattr(loaded, "version", None), "__version__", None)
+                entry["detail"] = "imports OK (%s)" % (version or "version unknown")
             except Exception as exc:
                 entry["ok"] = False
                 entry["detail"] = "installed but broken: %s: %s" % (exc.__class__.__name__, exc)

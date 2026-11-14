@@ -60,6 +60,29 @@ def is_human_url(url):
     return not any(hint in lowered for hint in _CDN_HINTS) and not _MEDIA_EXT_RE.search(lowered)
 
 
+_STATS_PREFIX_RE = re.compile(
+    r"^\s*[\d.,]+\s*[KMB]?\s+(?:views|plays)\s*(?:[\u00b7|,-]\s*[\d.,]+\s*[KMB]?\s+(?:reactions|likes|comments|shares)\s*)*\|\s*",
+    re.IGNORECASE)
+
+
+def clean_title(title, uploader=""):
+    """Turn a site's raw title into something readable.
+
+    Facebook titles arrive as "63K views · 28K reactions | <post text with
+    hashtags and line breaks> | <page name>"; keep the first line of the post.
+    """
+    text = _STATS_PREFIX_RE.sub("", str(title or "").strip())
+    uploader = str(uploader or "").strip()
+    if uploader and text.endswith("| " + uploader):
+        text = text[: -len("| " + uploader)]
+    text = text.strip().splitlines()[0] if text.strip() else ""
+    text = re.split(r"\s+https?://", text)[0]
+    text = re.sub(r"\s+", " ", text).strip(" |-")
+    if len(text) > 120:
+        text = text[:117].rsplit(" ", 1)[0] + "..."
+    return text
+
+
 def build_provenance(input_url, info):
     """Collect canonical and alternate human-facing URLs from yt-dlp metadata."""
     info = info or {}
@@ -79,7 +102,7 @@ def build_provenance(input_url, info):
         "input": input_url,
         "canonical": canonical,
         "alternates": alternates,
-        "title": str(info.get("title") or "").strip(),
+        "title": clean_title(info.get("title"), info.get("uploader") or info.get("channel")),
         "uploader": str(info.get("uploader") or info.get("channel") or "").strip(),
         "duration": info.get("duration") or 0,
     }
