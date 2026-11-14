@@ -20,7 +20,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
-from . import console, factcheck, net, websearch
+from . import console, factcheck, health, net, websearch
 from .providers import AllModelsFailed
 
 VERDICTS = ("TRUE", "MOSTLY TRUE", "MIXED", "MISLEADING", "MISSING CONTEXT", "UNSUPPORTED", "UNVERIFIABLE", "MOSTLY FALSE", "FALSE")
@@ -33,6 +33,8 @@ PAGES_TO_READ = 3
 MAX_FACTCHECKS_PER_CLAIM = 4
 FACTCHECK_PAGES_TO_READ = 2
 RATE_LIMIT_WAIT = 20
+SEARCH_QUOTA_COOLDOWN = 3600        # skip provider search this long after a quota refusal
+BACKEND_COOLDOWN = 6 * 3600         # skip a search backend this long after a bot check or rejection
 
 MODE_LABELS = {
     "native": "Provider web search",
@@ -125,7 +127,7 @@ SYNTH_SYSTEM = (
     '{"overall_verdict": "short phrase such as Mostly False", "summary": "2-3 sentences someone could forward", '
     '"strongest_points": ["up to 3 short points; start each with the claim number like [C2]"], '
     '"gets_right": ["things the video states accurately"], "leaves_out": ["missing context or misleading framing"], '
-    '"tldr": ["3-5 bullet findings"], "rhetoric": [{"technique": "name", "example": "short quote or paraphrase", '
+    '"tldr": ["3-5 bullet findings that agree with the verdicts: never call a TRUE or MOSTLY TRUE claim false"], "rhetoric": [{"technique": "name", "example": "short quote or paraphrase", '
     '"why": "why it misleads"}], "content_tldr": ["3-5 bullets on what the video says, ignoring accuracy"]}'
 )
 
@@ -380,7 +382,7 @@ class ResearchEngine:
         self.keystore = keystore
         self.warnings = []
         self.mode = self._choose_mode(settings.get("research_mode") or "auto")
-        self._fallback_backends = [b for b in websearch.available_backends(settings, keystore) if b != self.mode]
+        self._fallback_backends = [b for b in self._usable_backends() if b != self.mode]
         self._page_cache = {}
         self._search_cache = {}
         self._factcheck_cache = {}
@@ -390,9 +392,24 @@ class ResearchEngine:
         self._dead_backends = set()
         self.failed_chunks = 0
 
+    def _usable_backends(self):
+        """Return the configured search backends, minus ones that refused service in a recent run."""
+        backends = websearch.available_backends(self.settings, self.keystore)
+        usable = [b for b in backends if not health.cooling("backend:" + b)]
+        for backend in backends:
+            if backend not in usable:
+                console.status("SEARCH", "Skipping %s until %s (%s)." % (
+                    MODE_LABELS[backend], health.until("backend:" + backend), health.cooling("backend:" + backend)))
+        return usable or backends
+
     def _choose_mode(self, requested):
         """Pick where live evidence comes from."""
-        backends = websearch.available_backends(self.settings, self.keystore)
+        backends = self._usable_backends()
+        if requested in ("auto", "native") and self.provider.native_search and health.cooling("search:" + self.provider.id):
+            # The key's search allowance ran out recently; asking again would cost two failed calls per run.
+            console.status("RESEARCH", "Skipping %s web search until %s (%s)." % (
+                self.provider.label, health.until("search:" + self.provider.id), health.cooling("search:" + self.provider.id)))
+            return backends[0]
         if requested == "auto":
             if self.provider.native_search:
                 return "native"
@@ -649,6 +666,9 @@ class ResearchEngine:
                         continue
                     # Do not knock on a closed door for every remaining claim (bot checks, bad keys, outages).
                     self._dead_backends.add(backend)
+                    if isinstance(exc, net.ApiError) and exc.kind in (net.RATE_LIMIT, net.AUTH, net.BLOCKED):
+                        # Bot checks, rejected keys and rate limits outlast one run: do not ask again for a while.
+                        health.mark("backend:" + backend, BACKEND_COOLDOWN, exc.kind.replace("_", " "))
                     self._warn("%s search failed (%s); it is skipped for the rest of this run." % (MODE_LABELS[backend], exc))
                     break
             if rows:
@@ -729,6 +749,8 @@ class ResearchEngine:
                         self.provider.label, reason, cause, MODE_LABELS[used_mode]))
                     self.mode = used_mode
                     self._fallback_backends = self._fallback_backends[1:]
+                    if net.QUOTA in kinds:
+                        health.mark("search:" + self.provider.id, SEARCH_QUOTA_COOLDOWN, "no web-search quota on this key")
                 else:
                     # A temporary outage: use our own retrieval for this claim only.
                     self._warn("%s web search failed for claim %s (%s); %s was used for that claim." % (

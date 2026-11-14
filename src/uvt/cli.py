@@ -85,7 +85,7 @@ def build_parser():
     fix.add_argument("--doctor", action="store_true", help="Check every dependency and report problems.")
     fix.add_argument("--update", action="store_true", help="Upgrade yt-dlp (fixes most 'site stopped working' errors).")
     fix.add_argument("--repair", action="store_true", help="Reinstall dependencies. Keys and settings are kept.")
-    fix.add_argument("-c", "--clear-cache", action="store_true", help="Delete cached Whisper models (asks first).")
+    fix.add_argument("-c", "--clear-cache", action="store_true", help="Delete cached Whisper models (asks first) and forget recent model/search failures.")
     fix.add_argument("-p", "--purge", action="store_true", help="Delete all saved reports (asks first).")
     fix.add_argument("-r", "--reset", action="store_true", help="Erase keys, settings and shortcuts (asks first).")
     fix.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmation prompts.")

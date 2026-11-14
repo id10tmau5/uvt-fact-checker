@@ -15,7 +15,7 @@
 import re
 import time
 
-from .. import console, net
+from .. import console, health, net
 
 BACKOFF_SECONDS = (5, 15, 30)
 MAX_ATTEMPTS_PER_MODEL = 3
@@ -23,6 +23,8 @@ MAX_MODELS_PER_CALL = 4
 MAX_RETRY_WAIT = 60
 MAX_CALL_SECONDS = 300      # one question to the provider may not hold the job longer than this
 SEARCH_QUOTA_STRIKES = 2             # web-search quota errors before giving up on provider search
+COOLDOWN_SLOW = 30 * 60               # a model that timed out or was overloaded is tried last for this long
+COOLDOWN_QUOTA = 6 * 3600            # a model whose request quota ran out is tried last for this long
 QUALITY_ORDER = {
     "fast": ("fast", "balanced", "best"),
     "balanced": ("balanced", "fast", "best"),
@@ -102,6 +104,7 @@ class Provider:
         self.models_used = []     # models that actually produced content
         self._candidates = None
         self._last_dead_error = None
+        self._cooled = set()
         self.inventory_time = ""
 
     # -- to be provided by subclasses ---------------------------------------
@@ -161,11 +164,30 @@ class Provider:
             ordered = list(self.fallback_models)
         if self.pinned:
             ordered = [self.pinned] + [m for m in ordered if m != self.pinned]
+        # Models that timed out, were overloaded or ran out of quota in a recent run go to the back,
+        # so a run does not spend minutes rediscovering the same failures. They are still tried last.
+        self._cooled = {m for m in ordered if m != self.pinned and health.cooling(self._health_key(m))}
+        if self._cooled and len(self._cooled) < len(ordered):
+            ordered = [m for m in ordered if m not in self._cooled] + [m for m in ordered if m in self._cooled]
+            console.status("MODEL", "%d model(s) that failed in a recent run will be tried last." % len(self._cooled))
         if not ordered:
             raise AllModelsFailed("No usable %s model was found." % self.label)
         console.status("MODEL", "Preferred model: %s" % ordered[0])
         self._candidates = ordered
         return ordered
+
+    def _health_key(self, model):
+        """Return the key under which a model's recent failures are remembered."""
+        return "model:%s:%s" % (self.id, model)
+
+    def _remember_failure(self, model, exc, web_search):
+        """Remember a failure that is likely to repeat on the next run."""
+        if exc.kind == net.TIMEOUT:
+            health.mark(self._health_key(model), COOLDOWN_SLOW, "timed out")
+        elif exc.kind in (net.SERVER, net.RATE_LIMIT):
+            health.mark(self._health_key(model), COOLDOWN_SLOW, "overloaded (%s)" % exc.short())
+        elif exc.kind == net.QUOTA and not web_search:
+            health.mark(self._health_key(model), COOLDOWN_QUOTA, "request quota used up")
 
     def _promote(self, model):
         """Move a model that just worked to the front for the next call."""
@@ -223,6 +245,9 @@ class Provider:
                     if model not in self.models_used:
                         self.models_used.append(model)
                     self._promote(model)
+                    if model in self._cooled:
+                        self._cooled.discard(model)
+                        health.forget(self._health_key(model))      # it recovered: no reason to hold it back next time
                     console.ok("Response received from %s." % model)
                     return result
                 except net.ApiError as exc:
@@ -236,11 +261,13 @@ class Provider:
                         wait = exc.retry_after or BACKOFF_SECONDS[min(attempt - 1, len(BACKOFF_SECONDS) - 1)]
                         if wait > MAX_RETRY_WAIT:
                             console.warn("%s asked for a %ds wait; trying another model instead." % (model, wait))
+                            self._remember_failure(model, exc, web_search)
                             break
                         console.warn("%s: %s Retrying in %ds (%d/%d)..." % (model, exc, wait, attempt, MAX_ATTEMPTS_PER_MODEL))
                         console.countdown("WAIT", "Retrying %s" % model.replace("models/", ""), wait)
                         continue
                     console.warn("%s did not produce a usable response (%s)." % (model, exc))
+                    self._remember_failure(model, exc, web_search)
                     if exc.kind == net.NOT_FOUND or (exc.kind == net.QUOTA and not web_search):
                         # It will not recover during this run. A quota error on a web-search request is
                         # about the search allowance, so the model stays available for ordinary requests.

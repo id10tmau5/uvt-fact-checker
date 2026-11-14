@@ -263,6 +263,49 @@ class BehaviourTests(ProviderCase):
         self.assertNotIn("Authorization", self.state.calls("/local/chat/completions")[-1][2])
 
 
+class HealthMemoryTests(ProviderCase):
+    """A failure in one run makes the next run try that model last (seventh device run: 3 minutes of timeouts)."""
+
+    def test_failed_models_are_tried_last_in_the_next_run(self):
+        from uvt import health
+        provider = self.make("gemini")
+        first = provider.candidates()[0]
+        self.state.script["gemini:%s" % first] = ["503", "503", "503"]
+        result = provider.generate(SYSTEM, "text")
+        self.assertNotEqual(result.model, first)
+        self.assertIn("overloaded", health.cooling("model:gemini:%s" % first))
+        again = self.make("gemini").candidates()
+        self.assertEqual(again[-1], first)                         # demoted, never dropped
+        self.assertTrue(any("tried last" in message for _, message in self.lines))
+
+    def test_daily_quota_is_remembered_but_search_quota_is_not(self):
+        from uvt import health
+        provider = self.make("gemini")
+        first = provider.candidates()[0]
+        self.state.script["gemini:%s" % first] = ["429-hard"]
+        provider.generate(SYSTEM, "text", web_search=True)
+        self.assertEqual(health.cooling("model:gemini:%s" % first), "")   # a search refusal says nothing about the model
+        self.state.script["gemini:%s" % first] = ["429-hard"]
+        self.make("gemini").generate(SYSTEM, "text")
+        self.assertEqual(health.cooling("model:gemini:%s" % first), "request quota used up")
+
+    def test_a_recovered_model_is_forgotten_and_a_pinned_model_is_never_demoted(self):
+        from uvt import health
+        provider = self.make("gemini")
+        models = provider.candidates()
+        for model in models[1:]:
+            health.mark("model:gemini:%s" % model, 600, "timed out")
+        health.mark("model:gemini:%s" % models[0], 600, "timed out")
+        fresh = self.make("gemini")
+        self.assertEqual(fresh.candidates(), models)               # everything cooled: order unchanged
+        fresh.generate(SYSTEM, "text")
+        self.assertEqual(health.cooling("model:gemini:%s" % models[0]), "")
+        pinned = self.make("gemini", models={"gemini": models[1]})
+        self.assertEqual(pinned.candidates()[0], models[1])
+        self.assertTrue(health.clear())
+        self.assertEqual(health.cooling("model:gemini:%s" % models[1]), "")
+
+
 class GeminiParsingTests(unittest.TestCase):
     def test_thought_parts_are_excluded(self):
         payload = {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"thought": True, "text": "secret"}, {"text": "answer"}]}}]}

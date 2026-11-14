@@ -27,6 +27,7 @@
 | `providers/*.py` | One adapter per API family (Responses, Chat Completions, Messages, generateContent). |
 | `websearch.py` | SearXNG, Brave, Tavily, DuckDuckGo; page reader; source-quality tiers. |
 | `factcheck.py` | Google Fact Check Tools client. |
+| `health.py` | Cross-run memory of recent failures (`health.json`): slow or exhausted models are tried last, refused search is skipped for a while. |
 | `research.py` | Claim extraction, per-claim research, verdict validation, synthesis. |
 | `report.py` | Markdown report. |
 | `media.py` | Input parsing, yt-dlp download, ffmpeg extraction, URL provenance, per-job folders. |
