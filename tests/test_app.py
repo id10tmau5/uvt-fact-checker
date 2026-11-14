@@ -117,7 +117,7 @@ class PipelineTests(MockedCase):
         self.assertIn("- **Report Status:** partial", text)
         self.assertIn("**Incomplete analysis.**", text)
         self.assertIn("UVT Partial Success", self.log_text())
-        self.assertEqual(calls["n"], 3)                                             # extraction + two failed claims, then it stops
+        self.assertEqual(calls["n"], 4)                                             # extraction, completeness check, two failed claims, then it stops
 
     def test_missing_key_is_partial_not_skipped_by_user(self):
         result = self.job(keys={})

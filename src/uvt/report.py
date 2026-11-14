@@ -250,9 +250,12 @@ def build_report(meta, research, transcript, segments, failure_note=""):
             if claim.get("context"):
                 out.append("- **Missing context:** %s" % claim["context"])
             if claim.get("factchecks"):
-                out.append("- **Published fact checks:** " + "; ".join(
-                    "%s rated it \"%s\" [%d]" % (m["publisher"] or domain_of(m["url"]), m["rating"] or "n/a", index[m["url"]])
-                    for m in claim["factchecks"]))
+                # Each rating belongs to the statement that publisher reviewed, which may differ from this claim.
+                out.append("- **Published fact checks (related):**")
+                for m in claim["factchecks"]:
+                    out.append("  - %s reviewed \"%s\" and rated it \"%s\" [%d]" % (
+                        md_escape(m["publisher"]) or domain_of(m["url"]), md_escape(m["claim_text"] or m["title"]),
+                        md_escape(m["rating"]) or "n/a", index[m["url"]]))
             if claim.get("sources"):
                 numbers = sorted(index[source["url"]] for source in claim["sources"])
                 out.append("- **Sources:**%s" % _refs(numbers))

@@ -28,6 +28,7 @@ CLAIMS = {
         {"claim": "This is a crazy world.", "importance": 1, "verifiable": False},
     ],
 }
+MISSED = {"claims": []}          # tests replace the list to simulate claims the first pass left out
 VERDICT = {"verdict": "FALSE", "confidence": "High", "finding": "Records show otherwise.",
            "evidence": [{"point": "Stephane Bancel became CEO in 2011.", "sources": [1, 99]}], "context": ""}
 SYNTH = {"overall_verdict": "Mostly False", "summary": "Most central claims fail verification.",
@@ -48,6 +49,8 @@ def pick_reply(system_text):
     """Choose the canned JSON answer that matches the stage being requested."""
     if "extract checkable factual claims" in system_text:
         return CLAIMS
+    if "review a claim list for completeness" in system_text:
+        return MISSED
     if "judging ONE claim" in system_text:
         return VERDICT
     return SYNTH
