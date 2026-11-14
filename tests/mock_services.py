@@ -158,7 +158,6 @@ class MockHandler(BaseHTTPRequestHandler):
         self._record(None)
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
         service = path.strip("/").split("/")[0]
         if path.endswith("/models"):
             if self._scripted(service + ":models"):

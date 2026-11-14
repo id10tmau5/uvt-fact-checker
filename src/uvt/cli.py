@@ -18,17 +18,37 @@ import shutil
 import sys
 
 from . import APP_NAME, __version__, console, env, providers, settings as settings_mod
-from .keystore import SERVICE_KEYS, Keystore, KeystoreError, PassphraseRequired
-from .pipeline import (EXIT_DEPENDENCY, EXIT_ERROR, EXIT_INTERRUPTED, EXIT_MEANINGS, EXIT_OK, JobOptions, run_job)
+from .exitcodes import EXIT_DEPENDENCY, EXIT_ERROR, EXIT_INTERRUPTED, EXIT_MEANINGS, EXIT_OK
+from .keystore import SERVICE_KEYS, Keystore, KeystoreError, PassphraseRequired, quarantine_unreadable_store
+from .pipeline import JobOptions, run_job
 
 MAX_LOG_BYTES = 1024 * 1024
 CONFIG_FILES = ("settings.json", "secrets.json", ".uvt_key", "config.json", "uvt.log", "uvt.log.1")
 
 
+class UvtArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser whose usage errors exit with 1 (argparse's default of 2 means 'partial success' here)."""
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(EXIT_ERROR, "%s: error: %s\n" % (self.prog, message))
+
+
+def claim_count(text):
+    """argparse type for --max-claims: an integer from 1 to 25."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a number from 1 to 25")
+    if not 1 <= value <= 25:
+        raise argparse.ArgumentTypeError("must be a number from 1 to 25")
+    return value
+
+
 def build_parser():
     """Create the argument parser (every v1 flag still works)."""
     codes = "\n".join("  %-3d %s" % (code, text) for code, text in sorted(EXIT_MEANINGS.items()))
-    parser = argparse.ArgumentParser(
+    parser = UvtArgumentParser(
         prog="uvt",
         description="%s v%s\nTranscribes a video locally, then researches and fact-checks its claims." % (APP_NAME, __version__),
         epilog="Run without arguments for the interactive menu.\n\nExit codes:\n%s\n\nFull guide: README.md" % codes,
@@ -45,7 +65,7 @@ def build_parser():
     run.add_argument("--language", metavar="CODE", help="Spoken language, e.g. en (default: auto-detect).")
     run.add_argument("--research", choices=settings_mod.RESEARCH_MODES, help="Where live evidence comes from.")
     run.add_argument("--quality", choices=settings_mod.QUALITY_LEVELS, help="Which model tier to prefer.")
-    run.add_argument("--max-claims", type=int, metavar="N", help="How many claims to research (1-25).")
+    run.add_argument("--max-claims", type=claim_count, metavar="N", help="How many claims to research (1-25).")
     run.add_argument("-o", "--open", action="store_true", help="Open the report when it is finished.")
 
     ui = parser.add_argument_group("web interface")
@@ -70,6 +90,7 @@ def build_parser():
     fix.add_argument("-r", "--reset", action="store_true", help="Erase keys, settings and shortcuts (asks first).")
     fix.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmation prompts.")
     fix.add_argument("--debug", action="store_true", help="Show tracebacks and extra detail.")
+    fix.add_argument("--import-check", action="store_true", help=argparse.SUPPRESS)   # used internally by the dependency check
     return parser
 
 
@@ -97,7 +118,10 @@ def check_python():
 def open_keystore(interactive):
     """Open the key store. Return (keystore or None, problem text)."""
     try:
-        return Keystore(), ""
+        store = Keystore()
+        if store.migrated:
+            console.ok("Imported %d saved API key(s) from UVT v1." % len(store.names()))
+        return store, ""
     except PassphraseRequired as exc:
         if interactive:
             for _ in range(3):
@@ -114,6 +138,25 @@ def open_keystore(interactive):
         return None, "The 'cryptography' package is missing (%s). Run 'uvt --doctor'." % exc
 
 
+def open_keystore_for_editing():
+    """Open the key store for the key manager, offering a fresh start when it is unreadable."""
+    keystore, problem = open_keystore(True)
+    if keystore is not None or not problem:
+        return keystore
+    console.error(problem)
+    if "passphrase" in problem.lower() or "cryptography" in problem.lower():
+        return None
+    console.info("You can start a new, empty key store. The unreadable files are renamed, not deleted, and settings are kept.")
+    if not console.confirm("Start a new key store now?", default=False):
+        return None
+    for path in quarantine_unreadable_store():
+        console.info("Kept as %s" % path)
+    keystore, problem = open_keystore(True)
+    if problem:
+        console.error(problem)
+    return keystore
+
+
 def apply_overrides(settings, args):
     """Apply command-line overrides to the loaded settings (not saved)."""
     if args.low_power:
@@ -126,8 +169,8 @@ def apply_overrides(settings, args):
         settings["research_mode"] = args.research
     if args.quality:
         settings["quality"] = args.quality
-    if args.max_claims:
-        settings_mod.set_value(settings, "max_claims", args.max_claims)
+    if args.max_claims is not None:
+        settings["max_claims"] = args.max_claims
     return settings
 
 
@@ -235,9 +278,10 @@ def manage_keys(keystore):
                     keystore.enable_passphrase(first)
                     console.ok("Passphrase protection is on.")
                 continue
-            name, label = entries[int(choice) - 1]
-            if int(choice) < 1:
+            index = int(choice)
+            if not 1 <= index <= len(entries):
                 raise IndexError
+            name, label = entries[index - 1]
         except (ValueError, IndexError):
             console.error("That is not one of the options.")
             continue
@@ -266,6 +310,7 @@ def show_settings(settings):
 def apply_set_arguments(pairs):
     """Handle --set KEY=VALUE arguments and save. Return an exit code."""
     data = settings_mod.load()
+    changed = []
     try:
         for pair in pairs:
             if "=" not in pair:
@@ -278,8 +323,10 @@ def apply_set_arguments(pairs):
                     raise ValueError("Unknown provider '%s'." % value)
                 value = resolved
             settings_mod.set_value(data, key, value)
-            console.ok("%s = %s" % (key, data.get(key.split(".")[0])))
+            changed.append("%s = %s" % (key, data.get(key.split(".")[0])))
         settings_mod.save(data)
+        for line in changed:
+            console.ok(line)
     except (ValueError, TypeError, OSError) as exc:
         console.error(str(exc))
         return EXIT_ERROR
@@ -359,9 +406,13 @@ def process_source(source, args, settings, ask_options=False):
 
     if not deps.ensure_ready(assume_yes=args.yes):
         return EXIT_DEPENDENCY
-    keystore, problem = open_keystore(sys.stdin.isatty())
-    if problem:
-        console.error(problem)
+    keystore, problem = None, ""
+    wanted = providers.resolve(args.provider or settings.get("default_provider"))
+    if not args.no_ai and wanted != "none":
+        # Transcript-only runs never touch the key store (no passphrase prompt, no key errors).
+        keystore, problem = open_keystore(sys.stdin.isatty())
+        if problem:
+            console.error(problem)
     try:
         provider_id = choose_provider(args, settings, keystore)
     except ValueError as exc:
@@ -384,7 +435,7 @@ def process_source(source, args, settings, ask_options=False):
     return run_job(options, settings, keystore).exit_code
 
 
-def start_gui(args, settings):
+def start_gui(args):
     """Start the web interface and block until it is stopped."""
     from . import webui
 
@@ -418,12 +469,9 @@ def interactive_menu(args, settings):
                     return EXIT_ERROR
             return process_source(source, args, settings, ask_options=True)
         if choice == "2":
-            return start_gui(args, settings)
+            return start_gui(args)
         if choice == "3":
-            keystore, problem = open_keystore(True)
-            if problem:
-                console.error(problem)
-            manage_keys(keystore)
+            manage_keys(open_keystore_for_editing())
         elif choice == "4":
             edit_settings()
             settings.update(apply_overrides(settings_mod.load(), args))
@@ -447,9 +495,18 @@ def interactive_menu(args, settings):
 
 def dispatch(args):
     """Run the action the arguments ask for and return an exit code."""
+    if args.import_check:
+        from . import deps
+
+        problems = deps.import_check()
+        for problem in problems:
+            print("IMPORT-FAIL " + problem)
+        return EXIT_DEPENDENCY if problems else EXIT_OK
     if args.set:
         code = apply_set_arguments(args.set)
-        if code != EXIT_OK or not (args.source or args.gui):
+        other_action = any((args.source, args.gui, args.show_settings, args.doctor, args.repair, args.update, args.clear_cache,
+                            args.install, args.reset, args.purge, args.keys))
+        if code != EXIT_OK or not other_action:
             return code
     settings = apply_overrides(settings_mod.load(), args)
     if args.show_settings:
@@ -473,12 +530,9 @@ def dispatch(args):
     if args.purge:
         return purge_reports(args.yes)
     if args.keys:
-        keystore, problem = open_keystore(True)
-        if problem:
-            console.error(problem)
-        return manage_keys(keystore)
+        return manage_keys(open_keystore_for_editing())
     if args.gui:
-        return start_gui(args, settings)
+        return start_gui(args)
     if args.source:
         return process_source(args.source, args, settings)
     return interactive_menu(args, settings)

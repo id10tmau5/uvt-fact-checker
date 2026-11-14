@@ -50,6 +50,20 @@ class PureFunctionTests(unittest.TestCase):
         self.assertEqual(len(kept), 3)
         self.assertEqual(kept[0]["importance"], 5)
 
+    def test_dedupe_works_for_non_latin_scripts(self):
+        texts = ["Фаучи был первым генеральным директором Модерны.", "Роберт Максвелл основал издательство Пергамон.",
+                 "ファウチはモデルナの最初のCEOだった。", "Фаучи был первым генеральным директором Модерны"]
+        kept = research.dedupe_claims([research.normalise_claim({"claim": text}) for text in texts])
+        self.assertEqual(len(kept), 3)                                                # v2.0.0 first draft kept 1
+        symbols = research.dedupe_claims([research.normalise_claim({"claim": "!!! ??? ... --- ###"}),
+                                          research.normalise_claim({"claim": "*** ((( ))) +++ ==="})])
+        self.assertEqual(len(symbols), 2)
+
+    def test_sources_field_in_any_shape(self):
+        for value, expected in ((1, [1]), ("1, 2", [1, 2]), ([2, "1", 9, "x"], [2, 1]), (None, []), ({"a": 1}, [])):
+            verdict = research.normalise_verdict({"verdict": "TRUE", "evidence": [{"point": "p", "sources": value}]}, "searxng", 2)
+            self.assertEqual(verdict["evidence"][0]["sources"], expected, value)
+
     def test_normalise_claim_rejects_junk(self):
         for bad in (None, "text", {}, {"claim": "short"}):
             self.assertIsNone(research.normalise_claim(bad))
@@ -89,6 +103,8 @@ class PureFunctionTests(unittest.TestCase):
             self.assertEqual(websearch.source_tier(url), tier, url)
         ranked = websearch.rank_results([{"url": u} for u in ("https://www.facebook.com/x", "https://blog.example.com/x", "https://www.sec.gov/x")])
         self.assertEqual([r["url"] for r in ranked][0], "https://www.sec.gov/x")
+        order = websearch.TIER_ORDER
+        self.assertLess(order.index("news"), order.index("fact-check"))              # hierarchy from the specification
         self.assertEqual([r["url"] for r in ranked][-1], "https://www.facebook.com/x")
 
     def test_private_hosts_are_not_fetched(self):
@@ -234,20 +250,35 @@ class EngineTests(EngineCase):
         self.assertEqual(result["claims"][0]["sources"], [])
         self.assertEqual(self.state.calls("/ddg/"), [])
 
-    def test_native_search_failure_falls_back_to_own_retrieval(self):
+    def native_failure(self, kind, status):
         engine, _ = self.engine("anthropic")
         original = engine.provider.generate
+        calls = {"web": 0}
 
         def flaky(system, user, web_search=False, **kwargs):
             if web_search:
-                raise providers.AllModelsFailed("web search not enabled", last_error=net.ApiError(net.BAD_REQUEST, "HTTP 400 web search is not enabled", 400))
+                calls["web"] += 1
+                if calls["web"] == 1 or kind == net.BAD_REQUEST:
+                    raise providers.AllModelsFailed("x", last_error=net.ApiError(kind, "HTTP %d failure" % status, status))
             return original(system, user, web_search=web_search, **kwargs)
 
         engine.provider.generate = flaky
-        result = engine.run(helpers.TRANSCRIPT)
+        return engine.run(helpers.TRANSCRIPT), calls
+
+    def test_native_search_unavailable_switches_for_the_whole_run(self):
+        result, calls = self.native_failure(net.BAD_REQUEST, 400)
         self.assertEqual(result["mode"], "duckduckgo")
-        self.assertTrue(any("switching to" in w for w in result["warnings"]))
+        self.assertEqual(calls["web"], 1)                                             # not retried for every claim
+        self.assertTrue(any("is not available" in w for w in result["warnings"]))
         self.assertTrue(result["claims"][0]["sources"])
+        self.assertFalse(result["incomplete"])
+
+    def test_native_search_outage_only_affects_that_claim(self):
+        result, calls = self.native_failure(net.SERVER, 503)
+        self.assertEqual(result["mode"], "native")                                    # the report still says provider search
+        self.assertEqual(calls["web"], 2)
+        self.assertTrue(any("for claim 1" in w for w in result["warnings"]))
+        self.assertTrue(result["claims"][0]["sources"] and result["claims"][1]["sources"])
 
     def test_search_backend_failure_tries_next_backend(self):
         engine, _ = self.engine("deepseek", research_mode="searxng", searxng_url="http://configured")
@@ -279,9 +310,87 @@ class EngineTests(EngineCase):
 
         provider.generate = flaky
         result = engine.run(helpers.TRANSCRIPT)
-        self.assertTrue(result["claims"][0].get("error"))
+        self.assertTrue(result["claims"][0].get("failed"))
         self.assertEqual(result["claims"][0]["verdict"], "UNVERIFIABLE")
         self.assertEqual(result["claims"][1]["verdict"], "FALSE")
+        self.assertEqual((result["failed_claims"], result["incomplete"]), (1, True))
+
+    def test_provider_outage_stops_early_instead_of_retrying_every_claim(self):
+        engine, provider = self.engine("deepseek", research_mode="none", max_claims=8)
+        many = {"summary": "s", "claims": [{"claim": "Distinct claim number %d about topic %s." % (n, "abcdefgh"[n] * 9), "importance": 3}
+                                           for n in range(6)]}
+        calls = {"verdicts": 0, "synth": 0}
+
+        def scripted(system, user, **kwargs):
+            if "extract checkable" in system:
+                return providers.LLMResult(__import__("json").dumps(many), "m")
+            if "judging ONE claim" in system:
+                calls["verdicts"] += 1
+            else:
+                calls["synth"] += 1
+            raise providers.AllModelsFailed("down", last_error=net.ApiError(net.SERVER, "HTTP 503", 503))
+
+        provider.generate = scripted
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(calls, {"verdicts": 2, "synth": 0})                           # v2.0.0 first draft made 7 doomed calls
+        self.assertEqual(result["failed_claims"], 6)
+        self.assertTrue(result["incomplete"])
+        self.assertIn("stopped responding", result["claims"][5]["finding"])
+
+    def test_blocked_claim_is_reported_and_the_rest_continue(self):
+        engine, provider = self.engine("deepseek", research_mode="none")
+        original = provider.generate
+        seen = {"n": 0}
+
+        def scripted(system, user, **kwargs):
+            if "judging ONE claim" in system:
+                seen["n"] += 1
+                if seen["n"] == 1:
+                    raise net.ApiError(net.BLOCKED, "declined")
+            return original(system, user, **kwargs)
+
+        provider.generate = scripted
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertIn("declined to analyse", result["claims"][0]["finding"])
+        self.assertEqual(result["claims"][1]["verdict"], "FALSE")
+        self.assertTrue(result["synthesis"])
+
+    def test_malformed_and_truncated_replies(self):
+        engine, provider = self.engine("deepseek", research_mode="none")
+        original = provider.generate
+        seen = {"extract": 0, "tokens": []}
+
+        def scripted(system, user, **kwargs):
+            if "extract checkable" in system:
+                seen["extract"] += 1
+                seen["tokens"].append(kwargs.get("max_tokens"))
+                if seen["extract"] == 1:
+                    return providers.LLMResult('{"summary": "cut off", "claims": [{"claim": "Anth', "m", truncated=True)
+            return original(system, user, **kwargs)
+
+        provider.generate = scripted
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual((seen["extract"], seen["tokens"]), (2, [None, 8192]))        # one retry with a larger limit
+        self.assertEqual(len(result["claims"]), 2)
+
+        engine, provider = self.engine("deepseek", research_mode="none")
+        provider.generate = lambda system, user, **kwargs: providers.LLMResult("I cannot produce JSON, sorry.", "m")
+        with self.assertRaises(providers.AllModelsFailed):                            # not "no claims found"
+            engine.run(helpers.TRANSCRIPT)
+
+    def test_timestamps_come_from_real_segments(self):
+        segments = [{"start": 0.0, "end": 20.0, "text": "First part."}, {"start": 20.0, "end": 41.0, "text": "Second part."},
+                    {"start": 41.0, "end": 60.0, "text": "Third part."}, {"start": 3725.0, "end": 3730.0, "text": "Late part."}]
+        marked = research.marked_transcript(segments, "ignored")
+        self.assertEqual(marked, "[0:00] First part. Second part. [0:41] Third part. [62:05] Late part.")
+        self.assertEqual(research.marked_transcript([], "plain text"), "plain text")
+        engine, _ = self.engine("deepseek", research_mode="none")
+        engine.extract_claims("ignored", segments)
+        sent = self.state.calls("/deepseek/chat/completions")[-1][3]["messages"][1]["content"]
+        self.assertIn("[0:41] Third part.", sent)
+        for good, bad in (("1:10", "about a minute in"), ("[0:05]", "5s"), ("1:02:03", "1:2")):
+            self.assertTrue(research.normalise_claim({"claim": "A long enough claim.", "timestamp": good})["timestamp"])
+            self.assertEqual(research.normalise_claim({"claim": "A long enough claim.", "timestamp": bad})["timestamp"], "")
 
     def test_safety_block_propagates(self):
         engine, _ = self.engine("gemini", research_mode="none")

@@ -27,7 +27,7 @@ import urllib.request
 
 import helpers
 import mock_services
-from uvt import __version__, cli, deps, env, integrate, pipeline, settings as settings_mod, webui
+from uvt import __version__, cli, deps, env, exitcodes, integrate, pipeline, settings as settings_mod, webui
 
 
 def run_cli(args, home, stdin="", extra_env=None):
@@ -66,7 +66,7 @@ class PipelineTests(MockedCase):
 
     def test_full_success(self):
         result = self.job()
-        self.assertEqual((result.exit_code, result.status), (pipeline.EXIT_OK, "complete"))
+        self.assertEqual((result.exit_code, result.status), (exitcodes.EXIT_OK, "complete"))
         name = os.path.basename(result.report_path)
         self.assertRegex(name, r"^UVT_\d{4}-\d\d-\d\d_\d{6}_Crazy-conspiracy-Moderna-Fauci\.md$")
         text = helpers.read_text(result.report_path)
@@ -86,7 +86,7 @@ class PipelineTests(MockedCase):
     def test_ai_failure_keeps_transcript_as_partial_success(self):
         self.state.script["gemini"] = ["503"] * 40
         result = self.job()
-        self.assertEqual((result.exit_code, result.status), (pipeline.EXIT_PARTIAL, "partial"))
+        self.assertEqual((result.exit_code, result.status), (exitcodes.EXIT_PARTIAL, "partial"))
         text = helpers.read_text(result.report_path)
         self.assertIn("**AI fact-check failed.**", text)
         self.assertIn("- **Model:** none (no model produced content)", text)
@@ -94,9 +94,34 @@ class PipelineTests(MockedCase):
         self.assertIn("Crazy world.", text)
         self.assertIn("UVT Partial Success", self.log_text())
 
+    def test_failed_claims_make_the_report_partial_not_complete(self):
+        # Claim extraction works, then the provider goes down: v2.0.0's first draft called this "complete", exit 0.
+        self.state.script["deepseek"] = [""] + ["500"] * 200
+        self.state.script["deepseek:deepseek-chat"] = []
+        calls = {"n": 0}
+        from uvt.providers import base as provider_base
+
+        original = provider_base.Provider.generate
+
+        def after_first(provider, system, user, **kwargs):
+            calls["n"] += 1
+            if calls["n"] > 1:
+                raise provider_base.AllModelsFailed("down", last_error=pipeline.net.ApiError(pipeline.net.SERVER, "HTTP 500", 500))
+            return original(provider, system, user, **kwargs)
+
+        provider_base.Provider.generate = after_first
+        self.addCleanup(lambda: setattr(provider_base.Provider, "generate", original))
+        result = self.job(provider="deepseek", research_mode="none")
+        self.assertEqual((result.exit_code, result.status), (exitcodes.EXIT_PARTIAL, "partial"))
+        text = helpers.read_text(result.report_path)
+        self.assertIn("- **Report Status:** partial", text)
+        self.assertIn("**Incomplete analysis.**", text)
+        self.assertIn("UVT Partial Success", self.log_text())
+        self.assertEqual(calls["n"], 3)                                             # extraction + two failed claims, then it stops
+
     def test_missing_key_is_partial_not_skipped_by_user(self):
         result = self.job(keys={})
-        self.assertEqual(result.exit_code, pipeline.EXIT_PARTIAL)
+        self.assertEqual(result.exit_code, exitcodes.EXIT_PARTIAL)
         text = helpers.read_text(result.report_path)
         self.assertIn("No API key is saved for Google / Gemini", text)
         self.assertNotIn("skipped", text.lower().split("## full video transcript")[0].replace("ai analysis skipped)", ""))
@@ -104,28 +129,28 @@ class PipelineTests(MockedCase):
     def test_bad_key_explains_itself(self):
         self.state.script["gemini:models"] = ["401"]
         result = self.job()
-        self.assertEqual(result.exit_code, pipeline.EXIT_PARTIAL)
+        self.assertEqual(result.exit_code, exitcodes.EXIT_PARTIAL)
         self.assertIn("Check the API key", helpers.read_text(result.report_path))
 
     def test_safety_block_is_reported_plainly(self):
         self.state.script["gemini"] = ["block"]
         result = self.job()
-        self.assertEqual(result.exit_code, pipeline.EXIT_PARTIAL)
+        self.assertEqual(result.exit_code, exitcodes.EXIT_PARTIAL)
         text = helpers.read_text(result.report_path)
         self.assertIn("does not switch models to get around a safety block", text)
         self.assertEqual(len(self.state.calls(":generateContent")), 1)
 
     def test_no_ai_is_transcript_only(self):
         result = self.job(provider="none", keys={})
-        self.assertEqual((result.exit_code, result.status), (pipeline.EXIT_OK, "transcript-only"))
+        self.assertEqual((result.exit_code, result.status), (exitcodes.EXIT_OK, "transcript-only"))
         self.assertIn("AI analysis was skipped", helpers.read_text(result.report_path))
         self.assertEqual(self.state.requests, [])
 
     def test_source_failure_exit_code(self):
         result = self.job(source="https://broken.example/video")
-        self.assertEqual(result.exit_code, pipeline.EXIT_SOURCE)
+        self.assertEqual(result.exit_code, exitcodes.EXIT_SOURCE)
         self.assertIn("uvt --update", result.message)
-        self.assertEqual(self.job(source="definitely not a source").exit_code, pipeline.EXIT_SOURCE)
+        self.assertEqual(self.job(source="definitely not a source").exit_code, exitcodes.EXIT_SOURCE)
         self.assertEqual(os.listdir(env.temp_root()), [])
 
     def test_transcription_failure_exit_code(self):
@@ -136,7 +161,7 @@ class PipelineTests(MockedCase):
 
         whisper.load_model = broken
         result = self.job()
-        self.assertEqual(result.exit_code, pipeline.EXIT_TRANSCRIBE)
+        self.assertEqual(result.exit_code, exitcodes.EXIT_TRANSCRIBE)
         self.assertIn("uvt --clear-cache", result.message)
 
     def test_local_file_and_whisper_options(self):
@@ -145,7 +170,7 @@ class PipelineTests(MockedCase):
 
         clip = helpers.make_tone(os.path.join(self.home, "clip.mp4"))
         result = self.job(source=clip, provider="none", keys={}, threads=3, whisper_model="small")
-        self.assertEqual(result.exit_code, pipeline.EXIT_OK)
+        self.assertEqual(result.exit_code, exitcodes.EXIT_OK)
         self.assertIn("- **Source File:** `%s`" % clip, helpers.read_text(result.report_path))
         self.assertEqual(whisper.last_model, ("small", "cpu"))
         self.assertEqual(whisper.last_options["fp16"], False)                       # keyed to GPU presence, not CPU type
@@ -180,6 +205,92 @@ class CliTests(MockedCase):
         self.assertEqual(run_cli(["--set", "default_provider=nope"], self.home).returncode, 1)
         self.assertEqual(run_cli(["--set", "novalue"], self.home).returncode, 1)
         self.assertEqual(run_cli(["-P", "nope", "https://x.example/v", "--no-ai"], self.home).returncode in (0, 3, 5), True)
+
+    def test_usage_errors_exit_1_not_2(self):
+        for args in (["--nope"], ["--whisper-model", "bogus", "x"], ["--max-claims", "99", "x"], ["--max-claims", "0", "x"]):
+            result = run_cli(args, self.home)
+            self.assertEqual(result.returncode, exitcodes.EXIT_ERROR, args)        # 2 would mean "partial success"
+            self.assertIn("error:", result.stderr)
+            self.assertNotIn("Unexpected error", result.stdout)
+
+    def test_set_combines_with_other_actions_and_reports_only_what_was_saved(self):
+        result = run_cli(["--set", "quality=fast", "--show-settings"], self.home)
+        self.assertRegex(result.stdout, r"quality\s+fast")
+        result = run_cli(["--set", "quality=best", "--set", "bogus=1"], self.home)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("[OK]", result.stdout)
+        self.assertRegex(run_cli(["--show-settings"], self.home).stdout, r"quality\s+fast")
+
+    def test_transcript_only_runs_never_touch_the_key_store(self):
+        from uvt import keystore as keystore_mod
+
+        store = keystore_mod.Keystore()
+        store.set("gemini", "k")
+        store.enable_passphrase("correct horse battery")
+        deps_check, import_check = deps.check, deps._import_check_problems
+        deps.check = lambda deep=False: []
+        deps._import_check_problems = lambda: []
+        self.addCleanup(lambda: (setattr(deps, "check", deps_check), setattr(deps, "_import_check_problems", import_check)))
+        self.assertEqual(cli.main(["https://youtu.be/abc", "--no-ai"]), exitcodes.EXIT_OK)
+        self.assertNotIn("passphrase", self.log_text().lower())
+
+    def test_unreadable_key_store_can_be_replaced_without_reset(self):
+        from cryptography.fernet import Fernet
+        from uvt import keystore as keystore_mod
+
+        keystore_mod.Keystore().set("gemini", "old")
+        settings_mod.save(settings_mod.set_value(settings_mod.load(), "quality", "best"))
+        with open(keystore_mod.key_file_path(), "wb") as handle:
+            handle.write(Fernet.generate_key())
+        answers = iter(["y"])
+        original = cli.console.ask
+        cli.console.ask = lambda prompt, default="": next(answers, default)
+        self.addCleanup(lambda: setattr(cli.console, "ask", original))
+        store = cli.open_keystore_for_editing()
+        self.assertIsNotNone(store)
+        self.assertEqual(store.names(), [])
+        store.set("gemini", "new")
+        self.assertEqual(keystore_mod.Keystore().get("gemini"), "new")
+        self.assertEqual(len(glob.glob(keystore_mod.secrets_path() + ".unreadable-*.bak")), 1)   # nothing was deleted
+        self.assertEqual(settings_mod.load()["quality"], "best")                                  # settings survive
+
+    def test_passphrase_is_verified_even_with_no_keys_and_bad_files_are_reported(self):
+        from uvt import keystore as keystore_mod
+
+        store = keystore_mod.Keystore()
+        store.enable_passphrase("correct horse battery")
+        with self.assertRaises(keystore_mod.KeystoreError):
+            keystore_mod.Keystore(passphrase="wrong passphrase")
+        self.assertEqual(keystore_mod.Keystore(passphrase="correct horse battery").names(), [])
+        with open(keystore_mod.secrets_path(), "w") as handle:
+            handle.write("[]")
+        with self.assertRaises(keystore_mod.KeystoreError):
+            keystore_mod.Keystore()
+
+    def test_repair_on_os_managed_python_does_not_claim_success(self):
+        saved = (env.IS_TERMUX, env.IS_WINDOWS, env.in_virtualenv)
+        env.IS_TERMUX, env.IS_WINDOWS, env.in_virtualenv = False, False, lambda: False
+        self.addCleanup(lambda: (setattr(env, "IS_TERMUX", saved[0]), setattr(env, "IS_WINDOWS", saved[1]), setattr(env, "in_virtualenv", saved[2])))
+        self.assertEqual(deps.repair(assume_yes=True), exitcodes.EXIT_DEPENDENCY)
+        self.assertIn("Nothing was repaired", self.log_text())
+        self.assertNotIn("Repair finished", self.log_text())
+
+    def test_import_check_is_cached_until_the_environment_changes(self):
+        runs = {"n": 0}
+        original_run = deps.subprocess.run
+
+        def fake_run(command, **kwargs):
+            runs["n"] += 1
+            self.assertEqual(command[-1], "--import-check")
+            return deps.subprocess.CompletedProcess(command, 5 if runs["n"] == 1 else 0, stdout="IMPORT-FAIL torch: ImportError: boom\n" if runs["n"] == 1 else "", stderr="")
+
+        deps.subprocess.run = fake_run
+        self.addCleanup(lambda: setattr(deps.subprocess, "run", original_run))
+        self.assertEqual(deps._import_check_problems(), ["torch: ImportError: boom"])        # broken package is caught before the job
+        self.assertEqual(deps._import_check_problems(), [])                                   # a failure is never cached
+        self.assertEqual(deps._import_check_problems(), [])
+        self.assertEqual(runs["n"], 2)                                                         # success is remembered
+        self.assertEqual(cli.main(["--import-check"]) in (exitcodes.EXIT_OK, exitcodes.EXIT_DEPENDENCY), True)
 
     def test_purge_asks_first(self):
         folder = env.ensure_dir(env.output_dir())
@@ -233,17 +344,20 @@ class CliTests(MockedCase):
         deps_check = deps.check
         deps.check = lambda deep=False: [{"name": "all", "kind": "python", "ok": True, "detail": "ok"}]
         self.addCleanup(lambda: setattr(deps, "check", deps_check))
+        import_check = deps._import_check_problems
+        deps._import_check_problems = lambda: []
+        self.addCleanup(lambda: setattr(deps, "_import_check_problems", import_check))
         os.environ["UVT_KEY_DEEPSEEK"] = "k"
         self.addCleanup(lambda: os.environ.pop("UVT_KEY_DEEPSEEK", None))
         settings_mod.save(helpers.make_settings(self.state, default_provider="deepseek", research_mode="none"))
-        self.assertEqual(cli.main(["https://www.youtube.com/watch?v=abc"]), pipeline.EXIT_OK)
+        self.assertEqual(cli.main(["https://www.youtube.com/watch?v=abc"]), exitcodes.EXIT_OK)
         self.assertEqual(len(glob.glob(os.path.join(env.output_dir(), "UVT_*.md"))), 1)
 
     def test_unexpected_error_is_exit_code_1_with_log(self):
         original = cli.dispatch
         cli.dispatch = lambda args: (_ for _ in ()).throw(RuntimeError("boom"))
         self.addCleanup(lambda: setattr(cli, "dispatch", original))
-        self.assertEqual(cli.main(["--show-settings"]), pipeline.EXIT_ERROR)
+        self.assertEqual(cli.main(["--show-settings"]), exitcodes.EXIT_ERROR)
         self.assertIn("RuntimeError: boom", helpers.read_text(env.log_file()))
 
 
@@ -372,6 +486,30 @@ class WebUiTests(MockedCase):
         markdown = self.call("/api/report?name=" + job["result"]["report"])[1]["markdown"]
         self.assertIn("## 1. Shareable Debunk", markdown)
 
+    def test_long_job_logs_keep_streaming(self):
+        with self.web_state.lock:
+            self.web_state.job.update({"status": "running", "id": 7})
+        for number in range(webui.MAX_LOG_LINES + 50):
+            self.web_state.log_sink("INFO", "line %d" % number)
+        self.web_state.log_sink("DEBUG", "web: access log noise")
+        job = self.call("/api/job?since=0")[1]
+        self.assertEqual((len(job["log"]), job["next"]), (webui.MAX_LOG_LINES, webui.MAX_LOG_LINES + 50))
+        self.web_state.log_sink("INFO", "after trim")
+        later = self.call("/api/job?since=%d" % job["next"])[1]
+        self.assertEqual(later["log"], [["INFO", "after trim"]])                    # the page log froze here before the fix
+        self.assertEqual(self.call("/api/shutdown", "POST", {})[0], 409)            # no stopping in the middle of a job
+        with self.web_state.lock:
+            self.web_state.job["status"] = "done"
+
+    def test_job_thread_outlives_the_server_so_cleanup_runs(self):
+        settings_mod.save(helpers.make_settings(self.state, research_mode="none"))
+        self.call("/api/jobs", "POST", {"source": "https://youtu.be/abc", "provider": "none"})
+        worker = self.web_state.worker
+        self.assertFalse(worker.daemon)
+        worker.join(60)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([name for name in os.listdir(env.temp_root()) if name.startswith("job_")], [])
+
     def test_locked_keystore_is_reported(self):
         self.web_state.keystore = None
         self.assertTrue(self.call("/api/state")[1]["keys_locked"])
@@ -402,6 +540,26 @@ class IntegrateTests(helpers.IsolatedCase):
         self.assertEqual(integrate.install(), 0)                                     # running it again is harmless
         self.assertEqual(len(glob.glob(old + "*.bak")), 1)
         self.assertFalse(os.path.exists(os.path.join(self.home, ".bashrc")))         # shell profiles are never edited
+
+    def test_unrelated_uvt_command_is_backed_up_not_overwritten(self):
+        os.makedirs(self.bin)
+        with open(os.path.join(self.bin, "uvt"), "w") as handle:
+            handle.write("#!/bin/sh\necho someone elses tool\n")
+        integrate.write_launcher()
+        backups = glob.glob(os.path.join(self.bin, "uvt.*.bak"))
+        self.assertEqual(len(backups), 1)
+        self.assertIn("someone elses tool", helpers.read_text(backups[0]))
+        integrate.write_launcher()
+        self.assertEqual(len(glob.glob(os.path.join(self.bin, "uvt.*.bak"))), 1)
+
+    def test_installer_without_a_terminal_does_not_assume_yes(self):
+        fake_home = os.path.join(self.home, "inst")
+        os.makedirs(fake_home)
+        result = subprocess.run(["bash", os.path.join(helpers.ROOT, "install.sh")], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                env=dict(os.environ, HOME=fake_home, UVT_HOME=fake_home, UVT_INSTALL_DIR=os.path.join(fake_home, "app"), PREFIX=""))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("Re-run with --yes", result.stdout)
+        self.assertFalse(os.path.exists(os.path.join(fake_home, "app")))
 
     def test_termux_hooks(self):
         shortcuts = os.path.join(self.home, ".shortcuts")

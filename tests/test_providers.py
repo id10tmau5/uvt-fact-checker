@@ -158,6 +158,32 @@ class BehaviourTests(ProviderCase):
                 self.assertEqual(result.model, second)
                 self.assertEqual(provider.attempts[0]["count"], 1)
 
+    def test_dead_models_are_not_offered_again(self):
+        provider = self.make("gemini")
+        first, second = provider.candidates()[:2]
+        self.state.script[self.key("gemini", first)] = ["429-hard"]
+        provider.generate(SYSTEM, "text")
+        self.assertNotIn(first, provider.candidates())                                # out of quota for the rest of the run
+        before = len(self.state.calls(first.split("/")[1] + ":generateContent"))
+        provider.generate(SYSTEM, "text")
+        self.assertEqual(len(self.state.calls(first.split("/")[1] + ":generateContent")), before)
+
+    def test_unreadable_reply_is_retried_and_audited(self):
+        provider = self.make("deepseek")
+        original = provider.call
+        seen = {"n": 0}
+
+        def odd(model, system, user, **kwargs):
+            seen["n"] += 1
+            if seen["n"] == 1:
+                raise AttributeError("'list' object has no attribute 'get'")
+            return original(model, system, user, **kwargs)
+
+        provider.call = odd
+        result = provider.generate(SYSTEM, "text")
+        self.assertEqual(result.model, "deepseek-chat")
+        self.assertEqual(provider.attempts[0]["outcome"], "server")
+
     def test_auth_errors_stop_without_fallback(self):
         for provider_id in ALL:
             for action in ("401", "403"):

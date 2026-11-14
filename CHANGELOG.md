@@ -64,6 +64,21 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - API keys were sent in URL query strings; the key file was briefly world-readable when created.
 - Report metadata lines ran together when rendered; "## 4." appeared without sections 1-3.
 
+### Fixed during pre-release review
+
+- A report was marked complete (exit 0) when claims or the summary had failed; it is now `partial` (exit 2).
+- Claims in non-Latin scripts were all merged into one by duplicate detection.
+- Usage errors exited with 2 (the partial-success code); they now exit with 1.
+- A reply cut off at the length limit was read as "no claims found"; it is retried once and then reported.
+- One malformed verdict (`"sources": 1`) or one declined claim discarded every other verdict.
+- Stopping the web interface during a job skipped cleanup and could leave the Android wake lock held.
+- The page log froze after 2,000 lines; an unrelated `uvt` command could be overwritten by `--install`.
+- `--repair` reported success on an OS-managed Python where it had done nothing.
+- The advice for an unreadable key store could not be followed; `uvt --keys` now offers a fresh store.
+- A provider outage was retried in full for every remaining claim; research now stops after two in a row.
+- Claim timestamps are taken from real Whisper segments; source ranking follows the specified hierarchy.
+- A package that is installed but broken is caught before the download (real import check, cached).
+
 ### Security
 
 - The web page's Markdown renderer emits each token once (a crafted source URL could previously inject an event

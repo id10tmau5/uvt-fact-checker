@@ -93,6 +93,7 @@ start working immediately. Change it any time with `uvt --set default_provider=<
 | `--research MODE` | Evidence source for this run (see below). |
 | `--quality fast\|balanced\|best` | Which model tier to prefer. |
 | `--max-claims N` | How many claims to research (1-25, default 8). |
+| `--set KEY=VALUE` with another action | Settings are saved first, then the other action runs (for example `--set quality=best --show-settings`). |
 | `-o, --open` | Open the report when finished. |
 | `--gui [--host H] [--port N] [--no-browser]` | Start the web interface. |
 | `--keys` | Key manager (one key at a time; optional passphrase protection). |
@@ -140,8 +141,8 @@ switches providers on its own. The report's `Model` line names only models that 
 | `none` | No live sources; the report is clearly marked as not source-grounded |
 
 Google Fact Check Tools is queried per claim whenever its key is saved; it is optional. Source links in a report
-always come from what was retrieved, never from model prose, and results are ranked official > academic > fact-check
-> news > reference > other > social.
+always come from what was retrieved, never from model prose, and results are ranked official > academic > news
+> reference > fact-check > other > social.
 
 ## Web interface
 
@@ -189,7 +190,7 @@ keys. Keys are sent in request headers, never in URLs.
 | --- | --- |
 | 0 | Complete report (or transcript-only when AI was skipped) |
 | 1 | Usage or unexpected error |
-| 2 | Partial success: transcript saved, AI analysis failed |
+| 2 | Partial success: the transcript is saved, but the AI analysis failed or was incomplete (some claims or the summary) |
 | 3 | The video or file could not be read |
 | 4 | Transcription failed |
 | 5 | A required dependency is missing |
@@ -203,7 +204,7 @@ keys. Keys are sent in request headers, never in URLs.
 | Anything about missing or broken modules | `uvt --doctor`, then `uvt --repair` |
 | `pip check` complains about Numba on Termux | Expected. UVT ships a small Numba stand-in because native Numba does not build there |
 | Whisper model fails to load | `uvt --clear-cache` to re-download it |
-| "Saved API keys could not be decrypted" | Re-enter them with `uvt --keys`, or `uvt --reset` |
+| "Saved API keys could not be decrypted" | `uvt --keys` offers to start a new key store; the unreadable files are kept as `.bak` and settings are untouched |
 | Names are misspelled in the transcript | `--whisper-model small`; the fact-check step already corrects obvious ones |
 | Claude: research falls back to DuckDuckGo | Enable web search for your organisation in the Claude Console |
 | Widget does nothing | Install the Termux:API app and run `pkg install termux-api`, then `uvt --install` |

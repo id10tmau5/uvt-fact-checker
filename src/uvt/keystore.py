@@ -98,6 +98,28 @@ def _derive_key(passphrase, salt):
     return base64.urlsafe_b64encode(kdf.derive(passphrase.encode("utf-8")))
 
 
+class LegacyMigrationError(KeystoreError):
+    """Raised when the v1.x config exists but cannot be imported."""
+
+
+def quarantine_unreadable_store():
+    """Move an unreadable key store (and its key file) aside; return the backup paths.
+
+    Lets the user start an empty store without --reset, which would also erase
+    settings. Nothing is deleted.
+    """
+    import time
+
+    moved = []
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for path in (secrets_path(), key_file_path(), legacy_config_path()):
+        if os.path.exists(path):
+            target = "%s.unreadable-%s.bak" % (path, stamp)
+            os.replace(path, target)
+            moved.append(target)
+    return moved
+
+
 class Keystore:
     """Read and write encrypted API keys.
 
@@ -147,28 +169,33 @@ class Keystore:
                 payload = json.load(handle)
         except (OSError, ValueError) as exc:
             raise KeystoreError("The key store %s is unreadable (%s)." % (path, exc))
+        if not isinstance(payload, dict):
+            raise KeystoreError("The key store %s is not in the expected format." % path)
         self._mode = payload.get("mode", "keyfile")
         self._salt = base64.b64decode(payload.get("salt", "")) if payload.get("salt") else b""
-        tokens = payload.get("items", {})
-        if not tokens:
+        tokens = payload.get("items") or {}
+        check = payload.get("check") or ""
+        if not tokens and not check:
             return
         cipher = self._cipher()
         from cryptography.fernet import InvalidToken
 
         try:
+            if check:
+                cipher.decrypt(check.encode())      # proves the passphrase/key file even when no keys are stored
             self._items = {name: cipher.decrypt(token.encode()).decode() for name, token in tokens.items()}
         except InvalidToken:
             if self._mode == "passphrase":
                 raise KeystoreError("Wrong passphrase: the saved API keys could not be decrypted.")
             raise KeystoreError(
                 "Saved API keys could not be decrypted (the key file does not match). "
-                "Re-enter them with 'uvt --keys', or run 'uvt --reset' to start clean."
+                "Run 'uvt --keys' to start a new key store (the unreadable one is kept as a backup)."
             )
 
     def _migrate_legacy(self):
         """Import keys from the v1.x config.json; the old file is left in place."""
         path = legacy_config_path()
-        if not os.path.exists(path) or not os.path.exists(key_file_path()):
+        if not os.path.exists(path) or not os.path.exists(key_file_path()) or os.environ.get("UVT_SKIP_V1_IMPORT") == "1":
             return
         try:
             with open(path, "r", encoding="utf-8") as handle:
@@ -180,7 +207,7 @@ class Keystore:
                 if name and value and value.lower() != "none":
                     self._items[name] = value
         except Exception as exc:
-            raise KeystoreError("Could not migrate v1 keys from %s (%s). Re-enter them with 'uvt --keys'." % (path, exc))
+            raise LegacyMigrationError("Could not import v1 keys from %s (%s)." % (path, exc))
         if self._items:
             self._save()
             self.migrated = True
@@ -193,6 +220,7 @@ class Keystore:
             "v": SECRETS_VERSION,
             "mode": self._mode,
             "salt": base64.b64encode(self._salt).decode() if self._salt else "",
+            "check": cipher.encrypt(b"uvt").decode(),
             "items": {name: cipher.encrypt(value.encode()).decode() for name, value in sorted(self._items.items())},
         }
         _write_private(secrets_path(), json.dumps(payload, indent=2).encode("utf-8"))

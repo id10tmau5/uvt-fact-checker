@@ -40,7 +40,6 @@ def search_claims(query, api_key, language="", timeout=30, base_url=DEFAULT_BASE
             reviews.append(
                 {
                     "claim_text": str(claim.get("text") or "").strip(),
-                    "claimant": str(claim.get("claimant") or "").strip(),
                     "publisher": str(publisher.get("name") or publisher.get("site") or "").strip(),
                     "title": str(review.get("title") or "").strip(),
                     "url": link,

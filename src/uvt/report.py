@@ -171,6 +171,9 @@ def build_report(meta, research, transcript, segments, failure_note=""):
         if not research.get("grounded"):
             out.extend(["> **Not source-grounded.** No live sources were consulted for this report. The verdicts "
                         "below reflect the model's own knowledge and should be treated as leads, not findings.", ""])
+        if research.get("incomplete"):
+            out.extend(["> **Incomplete analysis.** Parts of the research failed (details below), so this report is a "
+                        "partial result.", ""])
         for warning in research.get("warnings") or []:
             out.append("> **Note:** %s" % warning)
         if research.get("warnings"):
