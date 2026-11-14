@@ -121,7 +121,10 @@ def _error_text(body_json, raw_body):
     if not pieces and raw_body:
         pieces.append(raw_body[:500])
         display = raw_body[:200]
-    return " | ".join(pieces), " ".join(display.split())[:300]
+    display = " ".join(display.split())
+    if len(display) > 170:
+        display = display[:170].rsplit(" ", 1)[0] + "..."
+    return " | ".join(pieces), display
 
 
 def classify_rate_limit(text, retry_after):

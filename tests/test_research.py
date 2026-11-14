@@ -162,9 +162,19 @@ class BackendTests(EngineCase):
         self.assertTrue(ddg[0]["url"].startswith("http://127.0.0.1"))
 
     def test_available_backends_order(self):
-        self.assertEqual(websearch.available_backends({}, helpers.DictKeystore()), ["duckduckgo"])
+        self.assertEqual(websearch.available_backends({}, helpers.DictKeystore()), ["duckduckgo", "wikipedia"])
         self.assertEqual(websearch.available_backends({"searxng_url": "http://s"}, helpers.DictKeystore(tavily="t")),
-                         ["searxng", "tavily", "duckduckgo"])
+                         ["searxng", "tavily", "duckduckgo", "wikipedia"])
+
+    def test_wikipedia_backend(self):
+        settings = helpers.make_settings(self.state)
+        rows = websearch.search("wikipedia", "IG Farben Moderna", settings, helpers.DictKeystore())
+        self.assertEqual(rows[0]["title"], "IG Farben - Wikipedia")
+        self.assertTrue(rows[0]["url"].endswith("/wiki/IG_Farben"))
+        self.assertEqual(rows[0]["snippet"], "IG Farben was a German chemical conglomerate, seized by the Allies in 1945.")
+        self.assertEqual(rows[0]["date"], "2026-09-01")
+        self.assertIn("srsearch=IG+Farben+Moderna", self.state.calls("/wikipedia/api.php")[-1][1])
+        self.assertEqual(websearch.source_tier("https://en.wikipedia.org/wiki/IG_Farben"), "reference")
 
     def test_factcheck_client(self):
         reviews = factcheck.search_claims("Fauci Moderna CEO", "gkey", base_url=self.state.url("factcheck"))
@@ -279,6 +289,57 @@ class EngineTests(EngineCase):
         self.assertEqual(calls["web"], 2)
         self.assertTrue(any("for claim 1" in w for w in result["warnings"]))
         self.assertTrue(result["claims"][0]["sources"] and result["claims"][1]["sources"])
+
+    def test_search_quota_switches_once_and_keeps_models_for_ordinary_calls(self):
+        # First real device run: Gemini answered 429 "exceeded your current quota" only for web-search requests.
+        engine, provider = self.engine("gemini")
+        original = provider.call
+
+        def no_search_allowance(model, system, user, web_search=False, **kwargs):
+            if web_search:
+                raise net.ApiError(net.QUOTA, "HTTP 429: You exceeded your current quota, please check your plan and billing details.", 429)
+            return original(model, system, user, web_search=web_search, **kwargs)
+
+        provider.call = no_search_allowance
+        before = list(provider.candidates())
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(provider.candidates()[0], before[0])
+        self.assertEqual(set(provider.candidates()), set(before))                     # nothing retired by a search-only quota
+        self.assertEqual(result["mode"], "duckduckgo")
+        warning = [w for w in result["warnings"] if "web search is not available" in w]
+        self.assertEqual(len(warning), 1)                                             # decided once, not per claim
+        self.assertIn("not included in this API key's quota", warning[0])
+        self.assertTrue(all(claim["sources"] for claim in result["claims"]))
+
+    def test_blocked_duckduckgo_falls_through_to_wikipedia_and_is_not_retried(self):
+        engine, _ = self.engine("deepseek")
+        self.state.script["ddg"] = ["captcha"] * 10
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(len(self.state.calls("/ddg/")), 1)                           # the door is closed: asked once, then skipped
+        self.assertTrue(any("human check" in w and "skipped for the rest" in w for w in result["warnings"]))
+        for claim in result["claims"]:
+            self.assertTrue(any("/wikipedia/wiki/" in source["url"] for source in claim["sources"]))
+            self.assertTrue(claim["grounded"])
+        prompt = [c[3]["messages"][1]["content"] for c in self.state.calls("/deepseek/chat/completions")
+                  if "judging ONE claim" in c[3]["messages"][0]["content"]][0]
+        self.assertIn("Stephane Bancel became CEO in 2011", prompt)                   # the page was read, relevant paragraph chosen
+        self.assertEqual(result["ungrounded_claims"], 0)
+
+    def test_no_sources_anywhere_falls_back_to_labelled_model_knowledge(self):
+        engine, _ = self.engine("deepseek")
+        self.state.script["ddg"] = ["captcha"] * 10
+        self.state.script["wikipedia"] = ["no-results"] * 10
+        result = engine.run(helpers.TRANSCRIPT)
+        claim = result["claims"][0]
+        self.assertEqual((claim["verdict"], claim["confidence"], claim["sources"], claim["grounded"]), ("FALSE", "Medium", [], False))
+        system = [c[3]["messages"][0]["content"] for c in self.state.calls("/deepseek/chat/completions")
+                  if "judging ONE claim" in c[3]["messages"][0]["content"]][0]
+        self.assertIn("WITHOUT access to live sources", system)
+        self.assertEqual(result["ungrounded_claims"], 2)
+        meta = {"date": "d", "source": {"kind": "url", "input": "https://example.org/v"}, "audit": {}, "status": "complete"}
+        text = report.build_report(meta, result, helpers.TRANSCRIPT, [])
+        self.assertIn("**Partly source-grounded.** No live sources could be retrieved for 2 of 2 claims", text)
+        self.assertIn("This verdict rests on the model's own knowledge, not on live sources.", text)
 
     def test_search_backend_failure_tries_next_backend(self):
         engine, _ = self.engine("deepseek", research_mode="searxng", searxng_url="http://configured")

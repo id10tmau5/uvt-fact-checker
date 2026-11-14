@@ -90,6 +90,13 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - A Gemini outage held a job for 11 minutes: a timed-out request now moves to the next model instead of retrying,
   one request is capped at five minutes, and fallback tries another model tier before older siblings.
 - Provider error lines show the provider's sentence once instead of repeating status codes around it.
+- Gemini's free tier refused web-search requests with a quota error: UVT now recognises this, switches to its own
+  retrieval once, and no longer drops those models for ordinary requests.
+- DuckDuckGo blocked the phone with a "human check" and was asked again for every claim: a failed backend is now
+  skipped for the rest of the run, Wikipedia was added as an always-available keyless source, and a claim with no
+  retrievable sources gets a clearly labelled verdict from model knowledge instead of "unverifiable".
+- The in-place timer line is kept short so rotating the phone does not leave wrapped fragments behind.
+- Default request timeout lowered from 120 to 90 seconds.
 - Facebook titles ("63K views · 28K reactions | ... | page name") are cleaned for the report and the filename.
 
 ### Security

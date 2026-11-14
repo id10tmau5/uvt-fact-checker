@@ -24,12 +24,13 @@ from . import net
 
 BROWSER_AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0"
 MAX_PAGE_BYTES = 600000
-BACKENDS = ("searxng", "brave", "tavily", "duckduckgo")
+BACKENDS = ("searxng", "brave", "tavily", "duckduckgo", "wikipedia")
 BACKEND_LABELS = {
     "searxng": "SearXNG (self-hosted)",
     "brave": "Brave Search API",
     "tavily": "Tavily Search API",
     "duckduckgo": "DuckDuckGo (keyless fallback)",
+    "wikipedia": "Wikipedia (keyless reference)",
 }
 
 TIER_ORDER = ("official", "academic", "news", "reference", "fact-check", "other", "social")
@@ -163,8 +164,22 @@ def search_duckduckgo(query, timeout=30, count=8, base_url="https://html.duckduc
     return rows
 
 
+def search_wikipedia(query, timeout=30, count=5, base_url="https://en.wikipedia.org/w"):
+    """Search Wikipedia through its public API (no key, no bot check)."""
+    url = net.with_query(net.join_url(base_url, "api.php"),
+                         {"action": "query", "list": "search", "srsearch": query, "srlimit": count, "format": "json", "utf8": 1})
+    payload = net.request_json(url, timeout=timeout)
+    site = base_url.rsplit("/w", 1)[0] if base_url.endswith("/w") else base_url
+    rows = []
+    for item in ((payload.get("query") or {}).get("search") or [])[:count]:
+        if isinstance(item, dict) and item.get("title"):
+            page = net.join_url(site, "wiki/" + urllib.parse.quote(str(item["title"]).replace(" ", "_")))
+            rows.append(_result(str(item["title"]) + " - Wikipedia", page, item.get("snippet"), item.get("timestamp")))
+    return rows
+
+
 def available_backends(settings, keystore):
-    """Return configured backends in preference order (DuckDuckGo is always last)."""
+    """Return configured backends in preference order; the keyless ones are always last."""
     ready = []
     if settings.get("searxng_url"):
         ready.append("searxng")
@@ -173,6 +188,7 @@ def available_backends(settings, keystore):
     if keystore.has("tavily"):
         ready.append("tavily")
     ready.append("duckduckgo")
+    ready.append("wikipedia")       # no key, no bot check: the last line of defence for sources
     return ready
 
 
@@ -191,6 +207,9 @@ def search(backend, query, settings, keystore, count=8):
     elif backend == "duckduckgo":
         kwargs = {"base_url": overrides["duckduckgo"]} if overrides.get("duckduckgo") else {}
         rows = search_duckduckgo(query, timeout, count, **kwargs)
+    elif backend == "wikipedia":
+        kwargs = {"base_url": overrides["wikipedia"]} if overrides.get("wikipedia") else {}
+        rows = search_wikipedia(query, timeout, **kwargs)
     else:
         raise ValueError("Unknown search backend: %s" % backend)
     return rank_results([row for row in rows if net.is_http_url(row["url"])])

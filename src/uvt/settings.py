@@ -17,7 +17,7 @@ from . import env
 
 WHISPER_MODELS = ("tiny", "base", "small", "medium")
 QUALITY_LEVELS = ("fast", "balanced", "best")
-RESEARCH_MODES = ("auto", "native", "searxng", "brave", "tavily", "duckduckgo", "none")
+RESEARCH_MODES = ("auto", "native", "searxng", "brave", "tavily", "duckduckgo", "wikipedia", "none")
 
 DEFAULTS = {
     "default_provider": "",          # provider id, "none" to skip AI, "" to ask
@@ -34,7 +34,7 @@ DEFAULTS = {
     "export_dir": "auto",            # "auto", "" (off) or an absolute path
     "auto_open": False,
     "threads": 0,                    # 0 = automatic
-    "http_timeout": 120,
+    "http_timeout": 90,
     "factcheck_language": "",
 }
 

@@ -43,9 +43,18 @@ class LLMResult:
 class AllModelsFailed(Exception):
     """Raised when no candidate model produced a usable answer."""
 
-    def __init__(self, message, last_error=None):
+    def __init__(self, message, last_error=None, errors=None):
         super().__init__(message)
         self.last_error = last_error
+        self.errors = list(errors or ([last_error] if last_error else []))
+
+    def kinds(self):
+        """Return the set of error kinds seen across all attempts."""
+        return {error.kind for error in self.errors}
+
+    def first_of(self, kind):
+        """Return the first error of a kind, or None."""
+        return next((error for error in self.errors if error.kind == kind), None)
 
 
 def version_tuple(text):
@@ -188,13 +197,14 @@ class Provider:
         if not models:
             raise AllModelsFailed("No %s model is available any more. Last error: %s" % (self.label, last_error), last_error=last_error)
         started = time.time()
+        errors = []
         for index, model in enumerate(models):
             for attempt in range(1, MAX_ATTEMPTS_PER_MODEL + 1):
                 if time.time() - started > MAX_CALL_SECONDS:
                     console.warn("Giving up on this request after %s of waiting." % console.format_elapsed(time.time() - started))
                     raise AllModelsFailed(
                         "No %s model answered within %s. Last error: %s" % (
-                            self.label, console.format_elapsed(MAX_CALL_SECONDS), last_error), last_error=last_error)
+                            self.label, console.format_elapsed(MAX_CALL_SECONDS), last_error), last_error=last_error, errors=errors)
                 try:
                     with console.Ticker("AI", "%s: waiting for %s" % (purpose.capitalize(), model), limit=self.timeout):
                         try:
@@ -216,6 +226,7 @@ class Provider:
                     return result
                 except net.ApiError as exc:
                     last_error = exc
+                    errors.append(exc)
                     self._record(model, exc.short())
                     if exc.kind in (net.AUTH, net.BLOCKED):
                         raise
@@ -229,14 +240,17 @@ class Provider:
                         console.countdown("WAIT", "Retrying %s" % model.replace("models/", ""), wait)
                         continue
                     console.warn("%s did not produce a usable response (%s)." % (model, exc))
-                    if exc.kind in (net.QUOTA, net.NOT_FOUND):
-                        self._retire(model, exc)      # it will not recover during this run
+                    if exc.kind == net.NOT_FOUND or (exc.kind == net.QUOTA and not web_search):
+                        # It will not recover during this run. A quota error on a web-search request is
+                        # about the search allowance, so the model stays available for ordinary requests.
+                        self._retire(model, exc)
                     break
             if index + 1 < len(models):
                 console.status("MODEL", "Falling back to %s..." % models[index + 1])
         raise AllModelsFailed(
             "No %s model produced a usable response. Last error: %s" % (self.label, last_error),
             last_error=last_error,
+            errors=errors,
         )
 
     def audit(self):
