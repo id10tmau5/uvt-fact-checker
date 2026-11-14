@@ -22,6 +22,7 @@ MAX_ATTEMPTS_PER_MODEL = 3
 MAX_MODELS_PER_CALL = 4
 MAX_RETRY_WAIT = 60
 MAX_CALL_SECONDS = 300      # one question to the provider may not hold the job longer than this
+SEARCH_QUOTA_STRIKES = 2             # web-search quota errors before giving up on provider search
 QUALITY_ORDER = {
     "fast": ("fast", "balanced", "best"),
     "balanced": ("balanced", "fast", "best"),
@@ -244,6 +245,11 @@ class Provider:
                         # It will not recover during this run. A quota error on a web-search request is
                         # about the search allowance, so the model stays available for ordinary requests.
                         self._retire(model, exc)
+                    if web_search and sum(1 for error in errors if error.kind == net.QUOTA) >= SEARCH_QUOTA_STRIKES:
+                        # The search allowance belongs to the key, not to a model: asking more models changes nothing.
+                        raise AllModelsFailed(
+                            "%s web search is outside this key's quota. Last error: %s" % (self.label, exc),
+                            last_error=exc, errors=errors)
                     break
             if index + 1 < len(models):
                 console.status("MODEL", "Falling back to %s..." % models[index + 1])
