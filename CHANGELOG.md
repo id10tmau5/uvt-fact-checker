@@ -84,7 +84,7 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - The Termux installer upgraded ffmpeg on its own, which left it unable to start on a device with other packages
   out of date. Working packages are now left alone; when something is missing the whole system is upgraded first.
 - `uvt --doctor` and the pre-job check now run ffmpeg instead of only looking for it, so a broken one is reported.
-- Install instructions cover signing in to the private repository.
+- Install instructions keep the public-repository commands and add a section for a private repository.
 
 ### Security
 

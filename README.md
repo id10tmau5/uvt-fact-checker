@@ -21,6 +21,10 @@ Windows. There is a command line, an interactive menu and a local web interface.
 
 ## Install
 
+The commands below clone the repository with plain `git`, which works whenever the repository is public. While it is
+private, do the one-time sign-in under [If the repository is private](#if-the-repository-is-private) first; after
+that the same commands work unchanged.
+
 ### Android (Termux)
 
 Install Termux, Termux:API and Termux:Widget from F-Droid, then:
@@ -31,9 +35,6 @@ git clone https://github.com/id10tmau5/uvt-fact-checker.git ~/uvt-fact-checker
 bash ~/uvt-fact-checker/install.sh
 uvt --doctor
 ```
-
-The repository is private, so sign in once first: `pkg install gh && gh auth login -h github.com -p https -w`,
-then use `gh repo clone id10tmau5/uvt-fact-checker ~/uvt-fact-checker` in place of `git clone`.
 
 Termux packages that already work are left untouched. If any are missing, the installer runs `pkg upgrade` for the
 whole system first, because Termux does not support upgrading one package at a time (doing so breaks ffmpeg).
@@ -72,6 +73,40 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\inst
 ```
 
 Open a new terminal afterwards and run `uvt --doctor`. Install ffmpeg with `winget install --id Gyan.FFmpeg -e`.
+
+### If the repository is private
+
+A private repository cannot be cloned anonymously, and GitHub does not accept an account password for git. Sign in
+once with the GitHub command-line tool; it also sets git up to use that sign-in, so the `git clone` commands above
+then work as written.
+
+Android (Termux):
+
+```bash
+pkg install gh
+gh auth login -h github.com -p https -w
+```
+
+Linux (Debian/Ubuntu shown; use your distribution's package for `gh`):
+
+```bash
+sudo apt-get install -y gh
+gh auth login -h github.com -p https -w
+```
+
+Windows:
+
+```powershell
+winget install --id GitHub.cli -e
+gh auth login -h github.com -p https -w
+```
+
+`gh` prints a one-time code and a link; open the link in a browser, enter the code and approve. On Termux the note
+"credentials saved in plain text" is expected: there is no system keyring, so the token is kept in Termux's private
+app storage.
+
+No sign-in at all: download the project ZIP, unpack it, and run the installer from the unpacked folder
+(`bash install.sh`, or `install.ps1` on Windows).
 
 ## Quick start
 
