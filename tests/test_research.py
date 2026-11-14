@@ -589,5 +589,48 @@ class ThirdDeviceRunTests(EngineCase):
         self.assertEqual([s["url"] for s in report.cited_first(claims, sources)], ["u3", "u2", "u1"])
 
 
+class FifthDeviceRunTests(EngineCase):
+    """Behaviour added after the fifth on-device run."""
+
+    def test_review_pass_is_pointed_at_sentences_no_claim_quotes(self):
+        chunk = "[0:00] Guess who the first CEO of Moderna was? Anthony Fauci. [0:15] IG Farben is infamous for its production of Zyklon B. Crazy world."
+        loose = research.uncovered_sentences(chunk, [{"quote": "first CEO of Moderna was"}])
+        self.assertEqual(loose, ["IG Farben is infamous for its production of Zyklon B."])
+        engine, _ = self.engine("deepseek", research_mode="none")
+        engine.run(helpers.TRANSCRIPT + " IG Farben is infamous for its production of Zyklon B.")
+        review = [c[3]["messages"][1]["content"] for c in self.state.calls("/deepseek/chat/completions")
+                  if "review a claim list" in c[3]["messages"][0]["content"]][0]
+        self.assertIn("Sentences that no listed claim quotes", review)
+        self.assertIn("- IG Farben is infamous for its production of Zyklon B.", review)
+
+    def test_sources_must_address_the_assertion_not_only_the_names(self):
+        claim, names = "Bill Gates and Jeffrey Epstein spoke about pandemic simulations in 2015", ["Bill Gates", "Jeffrey Epstein"]
+        self.assertFalse(websearch.on_topic("In 2015 Bill Gates and Jeffrey Hinton warned about AI", claim, names))   # names and a year only
+        self.assertTrue(websearch.on_topic("Bill Gates warned in 2015 that a pandemic was coming", claim, names))
+        self.assertTrue(websearch.on_topic("Bancel has been CEO of Moderna since 2011", "Anthony Fauci was the first CEO of Moderna",
+                                           ["Anthony Fauci", "Moderna"]))            # the debunking page never names Fauci
+        engine, _ = self.engine("deepseek")
+        self.state.script["ddg"] = ["captcha"] * 10
+        result = engine.run(helpers.TRANSCRIPT)
+        first = [source["url"] for source in result["claims"][0]["sources"]]
+        self.assertEqual([url.rsplit("/", 1)[-1] for url in first], ["Moderna"])
+
+    def test_search_quota_stops_asking_more_models_after_two(self):
+        engine, provider = self.engine("gemini")
+        original = provider.call
+        asked = []
+
+        def no_search_allowance(model, system, user, web_search=False, **kwargs):
+            if web_search:
+                asked.append(model)
+                raise net.ApiError(net.QUOTA, "HTTP 429: You exceeded your current quota.", 429)
+            return original(model, system, user, web_search=web_search, **kwargs)
+
+        provider.call = no_search_allowance
+        result = engine.run(helpers.TRANSCRIPT)
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(result["mode"], "duckduckgo")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -344,6 +344,23 @@ def mentions_all(text, names):
     return bool(tokens) and all(words and words[-1] in found for words in tokens)
 
 
+def on_topic(passage, claim, names=()):
+    """Return True when one passage is about what a claim asserts, not just about who it names.
+
+    The passage must share enough keywords with the claim, and at least one
+    of them must be a word that is not part of a name or a bare number: a
+    page that only repeats "Bill Gates" and "2015" says nothing about what
+    he is claimed to have done.
+    """
+    found = set(re.findall(r"[a-z0-9][a-z0-9'-]+", str(passage or "").lower()))
+    words = set(keywords(claim))
+    if sum(1 for word in words if word in found) < needed_relevance(claim):
+        return False
+    name_words = set(keywords(" ".join(str(name or "") for name in names)))
+    topic_words = {word for word in words if word not in name_words and not word.isdigit()}
+    return not topic_words or any(word in found for word in topic_words)
+
+
 def is_entity_page(title, entities):
     """Return True when a result's title is one of the named entities (e.g. its encyclopedia article)."""
     name = re.sub(r"\s+(?:-|\u2013|\|)\s+.*$", "", str(title or "")).strip().casefold()

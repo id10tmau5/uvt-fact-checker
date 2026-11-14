@@ -293,6 +293,22 @@ def marked_transcript(segments, fallback_text, every=15):
     return " ".join(part for part in parts if part)
 
 
+def uncovered_sentences(chunk, claims, limit=25):
+    """Return the transcript sentences that no claim's quote is taken from."""
+    quoted = set()
+    for claim in claims:
+        words = _norm(claim.get("quote") or "").split()
+        quoted.update(" ".join(words[i:i + 3]) for i in range(len(words) - 2))
+    loose = []
+    for sentence in re.split(r"(?<=[.!?])\s+", re.sub(r"\[\d{1,3}:\d{2}(?::\d{2})?\]", " ", chunk)):
+        words = _norm(sentence).split()
+        if len(words) < 5:
+            continue                              # too short to assert anything checkable
+        if not any(" ".join(words[i:i + 3]) in quoted for i in range(len(words) - 2)):
+            loose.append(re.sub(r"\s+", " ", sentence).strip())
+    return loose[:limit]
+
+
 def normalise_claim(raw):
     """Validate one extracted claim; return None when it is unusable."""
     if not isinstance(raw, dict):
@@ -455,6 +471,11 @@ class ResearchEngine:
         listed = "\n".join("- " + claim["claim"] for claim in found) or "(none)"
         user = "Claims already listed:\n%s\n\nTranscript part %d of %d:\n<transcript>\n%s\n</transcript>" % (
             listed, index, total, untrusted(chunk))
+        loose = uncovered_sentences(chunk, found)
+        if loose:
+            # Pointing at the exact sentences no claim quotes works better than "look again".
+            user += "\n\nSentences that no listed claim quotes (check each one for a factual assertion):\n<transcript>\n%s\n</transcript>" % (
+                "\n".join("- " + untrusted(sentence) for sentence in loose))
         console.status("CLAIMS", "Checking part %d for claims that were missed..." % index)
         try:
             data, _ = self._ask_json(REVIEW_SYSTEM, user, "claim review")
@@ -577,14 +598,13 @@ class ResearchEngine:
         rows = websearch.rank_results(rows)[: MAX_SOURCES_PER_CLAIM + 2]
         # Wikipedia throttles bursts, so its pages are read one after another.
         self._read_pages(rows[:PAGES_TO_READ], claim, one_at_a_time=backend == "wikipedia")
-        needed = websearch.needed_relevance(claim["claim"])
         entities = claim.get("entities") or []
         kept = []
         for row in rows:
             # Judged passage by passage: a long page mentions almost every word somewhere.
             passages = ["%s %s" % (row.get("title") or "", row.get("snippet") or "")] + (row.get("excerpt") or "").split(websearch.EXCERPT_JOIN)
-            best = max(websearch.relevance(passage, claim["claim"]) for passage in passages)
-            if websearch.is_entity_page(row.get("title"), entities) or best >= needed:
+            if websearch.is_entity_page(row.get("title"), entities) or any(
+                    websearch.on_topic(passage, claim["claim"], entities) for passage in passages):
                 kept.append(row)
         if len(kept) < len(rows):
             console.debug("Dropped %d off-topic search result(s)." % (len(rows) - len(kept)))

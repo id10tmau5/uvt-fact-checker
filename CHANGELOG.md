@@ -40,6 +40,9 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - **Report detail:** `Research Mode` names the sources that actually contributed; claims that were found but not
   researched are listed; `Attempted Models` is grouped per model; the shareable source list shows cited sources first;
   transcript markers every 15 seconds; redirect markers are removed from the canonical URL.
+- **Fifth device run:** the completeness check is shown the transcript sentences that no claim quotes; a source must
+  share a topic word with the claim, not only names and years; provider web search is abandoned after two models report
+  that it is outside the key's quota.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.
