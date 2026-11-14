@@ -74,13 +74,15 @@ def transcript_paragraphs(segments, full_text, window=45):
 
 
 def _attempt_summary(attempts):
-    """Describe every model attempt, e.g. 'x (HTTP 503 x2), y (success)'."""
-    parts = []
+    """Describe the attempts once per model, e.g. 'x (success x9, HTTP 503 x2), y (success)'."""
+    totals = {}
     for attempt in attempts or []:
-        outcome = attempt["outcome"]
-        if attempt.get("count", 1) > 1:
-            outcome += " x%d" % attempt["count"]
-        parts.append("%s (%s)" % (attempt["model"].replace("models/", ""), outcome))
+        outcomes = totals.setdefault(attempt["model"].replace("models/", ""), {})
+        outcomes[attempt["outcome"]] = outcomes.get(attempt["outcome"], 0) + attempt.get("count", 1)
+    parts = []
+    for model, outcomes in totals.items():
+        parts.append("%s (%s)" % (model, ", ".join(
+            "%s x%d" % (outcome, count) if count > 1 else outcome for outcome, count in outcomes.items())))
     return ", ".join(parts)
 
 
@@ -131,6 +133,26 @@ def collect_sources(claims):
                 index[url] = len(ordered) + 1
                 ordered.append(source)
     return ordered, index
+
+
+def cited_first(claims, sources):
+    """Return the sources with the ones a verdict actually cites first.
+
+    The short list under the shareable summary should show what the findings
+    rest on, not whatever happened to be retrieved first.
+    """
+    cited = []
+    for claim in claims:
+        own = claim.get("sources") or []
+        for item in claim.get("evidence") or []:
+            for number in item.get("sources") or []:
+                if 1 <= number <= len(own) and own[number - 1]["url"] not in cited:
+                    cited.append(own[number - 1]["url"])
+        for match in claim.get("factchecks") or []:
+            if match["url"] not in cited:
+                cited.append(match["url"])
+    rank = {url: position for position, url in enumerate(cited)}
+    return sorted(sources, key=lambda source: rank.get(source["url"], len(rank)))
 
 
 def _source_label(source):
@@ -201,7 +223,7 @@ def build_report(meta, research, transcript, segments, failure_note=""):
             out.append("")
         if sources:
             out.append("**Sources:**")
-            out.extend("- %s" % _source_label(source) for source in sources[:5])
+            out.extend("- %s" % _source_label(source) for source in cited_first(claims, sources)[:5])
             out.append("")
 
         out.extend(["## 2. Overall Fact-Check TL;DR", ""])
@@ -240,8 +262,15 @@ def build_report(meta, research, transcript, segments, failure_note=""):
                 out.append("- **Sources:** none found. This verdict rests on the model's own knowledge, not on live sources.")
             out.append("")
         if research.get("skipped_claims"):
-            out.extend(["*%d lower-priority or unverifiable claim(s) were identified but not researched "
-                        "(raise `max_claims` to include more).*" % research["skipped_claims"], ""])
+            out.extend(["### Claims Identified but Not Researched", "",
+                        "%d further claim(s) were found. Only the %d most important checkable claims are researched "
+                        "per run; raise the limit with `uvt --set max_claims=%d` (or `--max-claims` for one run)." % (
+                            research["skipped_claims"], len(claims), len(claims) + research["skipped_claims"]), ""])
+            for item in research.get("skipped_list") or []:
+                out.append("- %s%s%s" % (
+                    ("(%s) " % item["timestamp"]) if item.get("timestamp") else "", item["claim"],
+                    "" if item.get("verifiable", True) else " *(judged not checkable)*"))
+            out.append("")
 
         out.extend(["## 4. What the Video Gets Right", ""])
         out.extend(_bullets(synthesis.get("gets_right")))
