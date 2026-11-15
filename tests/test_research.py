@@ -749,5 +749,44 @@ class EighthDeviceRunTests(EngineCase):
         self.assertEqual(sum(1 for _, message in self.lines if message.startswith("Skipping DuckDuckGo")), 1)
 
 
+class EleventhDeviceRunTests(EngineCase):
+    """An empty AI summary (21:48 run) and fact checks on three-subject claims."""
+
+    CLAIMS = [{"id": 1, "claim": "A was CEO", "verdict": "FALSE", "confidence": "High", "finding": "A never was.", "context": ""},
+              {"id": 2, "claim": "B made Z", "verdict": "TRUE", "confidence": "High", "finding": "It did.", "context": "Via a subsidiary."},
+              {"id": 3, "claim": "C owns D", "verdict": "FALSE", "confidence": "High", "finding": "No.", "context": ""}]
+
+    def test_wrapped_or_capitalised_replies_are_unwrapped(self):
+        self.assertEqual(research._unwrap_synthesis({"report": {"Overall_Verdict": "False"}})["overall_verdict"], "False")
+        self.assertFalse(research._synthesis_filled({"overall_verdict": "", "tldr": []}))
+
+    def test_empty_summary_is_asked_again_then_built_from_verdicts(self):
+        from uvt.providers import LLMResult
+        engine, provider = self.engine("deepseek", research_mode="none")
+        replies = iter(['{"overall_verdict": "", "summary": "", "tldr": []}', '{"notes": "nothing"}'])
+        provider.generate = lambda *args, **kwargs: LLMResult(text=next(replies), model="m")
+        synthesis = engine.synthesise(self.CLAIMS, ["The video lists claims."], "transcript")
+        self.assertEqual(synthesis["overall_verdict"], "Mostly False")
+        self.assertEqual(synthesis["gets_right"], ["[C2] B made Z"])
+        self.assertEqual(synthesis["tldr"][0], "A was CEO: FALSE")
+        self.assertEqual(synthesis["leaves_out"], ["Via a subsidiary."])
+        self.assertTrue(any("written from the claim verdicts" in w for w in engine.warnings))
+
+    def test_a_second_try_that_works_is_used(self):
+        from uvt.providers import LLMResult
+        engine, provider = self.engine("deepseek", research_mode="none")
+        replies = iter(['{"overall_verdict": ""}', '{"result": {"overall_verdict": "False", "tldr": ["x"]}}'])
+        provider.generate = lambda *args, **kwargs: LLMResult(text=next(replies), model="m")
+        self.assertEqual(engine.synthesise(self.CLAIMS, [], "t")["overall_verdict"], "False")
+
+    def test_three_subject_fact_check_counts_when_its_article_names_them_all(self):
+        engine, _ = self.engine("deepseek")
+        engine._page_excerpt = lambda url, claim, allow_private: "Snopes found no link between George Soros, IG Farben and Moderna."
+        engine._factcheck_pool["https://fc.example/m"] = {"url": "https://fc.example/m", "title": "", "publisher": "S", "rating": "False", "date": "",
+            "claim_text": "Moderna is linked to Anthony Fauci, Bill Gates, George Soros and Jeffrey Epstein"}
+        claim = {"claim": "George Soros rebranded IG Farben as Moderna", "queries": [], "entities": ["George Soros", "IG Farben", "Moderna"]}
+        self.assertEqual(len(engine._factcheck_matches(claim)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

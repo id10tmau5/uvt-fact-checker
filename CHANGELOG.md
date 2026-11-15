@@ -55,6 +55,9 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   than the claim is asked for again; a fact check must name at least half of a claim's subjects in full; Wikipedia
   pages whose title names none of the subjects need two subject words; a skipped provider search is noted in the
   report; backend skip notices are printed once.
+- **Eleventh device run:** an empty or wrapped AI summary is unwrapped or asked for again, and if it is still empty
+  the summary sections are written from the claim verdicts (the report never shows "No summary was produced" while
+  verdicts exist); a fact check on a claim about three or more subjects counts when its article names them all.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.

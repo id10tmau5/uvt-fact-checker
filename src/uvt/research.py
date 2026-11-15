@@ -321,6 +321,60 @@ def locate_quote(segments, quote):
     return None
 
 
+SYNTH_KEYS = ("overall_verdict", "summary", "strongest_points", "gets_right", "leaves_out", "tldr", "rhetoric", "content_tldr")
+FALSE_VERDICTS = ("FALSE", "MOSTLY FALSE", "MISLEADING")
+TRUE_VERDICTS = ("TRUE", "MOSTLY TRUE")
+
+
+def _unwrap_synthesis(data):
+    """Normalise a synthesis reply: lower-case keys and unwrap a single wrapper object ({"report": {...}})."""
+    if not isinstance(data, dict):
+        return data
+    for _ in range(2):
+        lowered = {str(key).strip().lower().replace(" ", "_").replace("-", "_"): value for key, value in data.items()}
+        if any(key in lowered for key in SYNTH_KEYS):
+            return lowered
+        inner = [value for value in lowered.values() if isinstance(value, dict)]
+        if len(inner) != 1:
+            return lowered
+        data = inner[0]
+    return data
+
+
+def _synthesis_filled(data):
+    """Return True when a synthesis reply carries at least a verdict, a summary or TL;DR bullets."""
+    return bool(plain(data.get("overall_verdict"), 80) or plain(data.get("summary"), 900) or _as_list(data.get("tldr")))
+
+
+def summary_from_verdicts(claims, summaries):
+    """Build the summary sections from the claim verdicts alone, when the model's summary is unusable."""
+    researched = [claim for claim in claims if not claim.get("failed")]
+    false = [claim for claim in researched if claim.get("verdict") in FALSE_VERDICTS]
+    true = [claim for claim in researched if claim.get("verdict") in TRUE_VERDICTS]
+    if not researched:
+        overall = ""
+    elif len(false) >= 0.75 * len(researched):
+        overall = "False"
+    elif len(false) > len(true):
+        overall = "Mostly False"
+    elif len(true) >= 0.75 * len(researched):
+        overall = "Mostly True"
+    else:
+        overall = "Mixed"
+    line = lambda claim: "[C%d] %s: %s" % (claim["id"], claim.get("verdict", "?"), plain(claim.get("finding") or claim["claim"], 220))
+    return {
+        "overall_verdict": overall,
+        "summary": ("%d of %d researched claims were rated false or misleading and %d true or mostly true." % (
+            len(false), len(researched), len(true))) if researched else "",
+        "strongest_points": [line(claim) for claim in false[:3]],
+        "gets_right": ["[C%d] %s" % (claim["id"], claim["claim"]) for claim in true[:6]],
+        "leaves_out": [plain(claim["context"], 300) for claim in researched if claim.get("context")][:3],
+        "tldr": ["%s: %s" % (claim["claim"], claim.get("verdict", "?")) for claim in researched[:6]],
+        "rhetoric": [],
+        "content_tldr": [plain(text, 300) for text in summaries][:5],
+    }
+
+
 def _clean_timestamp(value):
     """Keep a timestamp only when it looks like m:ss or h:mm:ss."""
     text = str(value or "").strip().strip("[]")
@@ -654,7 +708,11 @@ class ResearchEngine:
             with ThreadPoolExecutor(max_workers=min(4, len(unsure))) as pool:
                 excerpts = list(pool.map(lambda url: self._page_excerpt(url, claim["claim"], allow_private), unsure))
             for url, excerpt in zip(unsure, excerpts):
-                if any(websearch.on_topic(passage, claim["claim"], names) for passage in excerpt.split(websearch.EXCERPT_JOIN)):
+                passages = excerpt.split(websearch.EXCERPT_JOIN)
+                # A claim about three or more named subjects is on topic when one passage names them all (a fact
+                # check on "Soros turned IG Farben into Moderna" need not use the word "rebranded").
+                if any(websearch.on_topic(passage, claim["claim"], names) or
+                       (len(names) >= 3 and websearch.names_found(passage, names) == len(names)) for passage in passages):
                     confirmed.add(url)
         elif unsure:
             confirmed = set(unsure)              # pages are not read: keep the old, looser rule
@@ -885,8 +943,17 @@ class ResearchEngine:
         user = "Researched claims:\n%s\n\nSummaries of each part of the video:\n%s\n\n<transcript>\n%s\n</transcript>" % (
             "\n\n".join(lines) or "(no checkable claims were found)", "\n".join("- " + s for s in summaries) or "(none)", untrusted(excerpt))
         data, _ = self._ask_json(SYNTH_SYSTEM, user, "report synthesis")
-        if data is None:
-            raise ValueError("the model's summary was not usable JSON")
+        data = _unwrap_synthesis(data)
+        if data is not None and not _synthesis_filled(data):
+            # Seen on device: valid JSON with every summary field missing or empty.
+            console.warn("The report synthesis reply had no summary in it; asking once more.")
+            again, _ = self._ask_json(SYNTH_SYSTEM, user + "\n\nFill in every field of the JSON object.", "report synthesis")
+            again = _unwrap_synthesis(again)
+            if again is not None and _synthesis_filled(again):
+                data = again
+        if data is None or not _synthesis_filled(data):
+            self._warn("The AI summary was empty, so the summary sections were written from the claim verdicts.")
+            return summary_from_verdicts(claims, summaries)
         rhetoric = []
         for item in data.get("rhetoric") or []:
             if isinstance(item, dict) and str(item.get("technique") or "").strip():
