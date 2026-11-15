@@ -21,9 +21,12 @@ import pkgutil
 import re
 import secrets
 import socket
+import subprocess
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import APP_NAME, __version__, console, env, health, library, net, notify, progress, providers, updater
@@ -54,6 +57,8 @@ class AppState:
         self.server = None
         self.worker = None
         self.restarting = False
+        self.background = False
+        self.started = time.time()
 
     def log_sink(self, tag, message):
         """Receive console lines while a job runs."""
@@ -232,6 +237,11 @@ def restart_server(state, delay=3.0):
     time.sleep(delay)                    # let the page fetch the final "updated" state first
     command = [python] + args + ["--gui", "--host", state.host, "--port", str(state.port), "--no-browser"]
     os.environ[TOKEN_ENV] = state.token
+    if state.background:
+        os.environ[BACKGROUND_ENV] = "1"
+    session = load_session()
+    if session.get("pid") == os.getpid():
+        save_session({"token": state.token})       # the new process must not mistake this one for a running server
     console.info("Restarting the web interface...")
     try:
         os.execv(python, command)
@@ -364,6 +374,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorised():
             return None
         route = parsed.path
+        if route == "/api/ping":
+            return self._send(200, {"app": APP_NAME, "version": __version__, "pid": os.getpid()})
+        if route == "/api/session":
+            return self._send(200, {"url": link_for(self.state.host, self.state.port, self.state.token),
+                                    "lan": ("http://%s:%d/#t=%s" % (lan_address(), self.state.port, self.state.token))
+                                    if self.state.host in ("0.0.0.0", "::") else "",
+                                    "background": self.state.background, "pid": os.getpid(),
+                                    "started": self.state.started})
         if route == "/api/state":
             return self._send(200, public_state(self.state))
         if route == "/api/job":
@@ -463,6 +481,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, updater.check())
         if route == "/api/update/apply":
             return self._send(*start_update(self.state))
+        if route == "/api/session/rotate":
+            # A new link: tabs and devices holding the old one must use the new one.
+            self.state.token = secrets.token_urlsafe(24)
+            session = load_session()
+            session["token"] = self.state.token
+            save_session(session)
+            return self._send(200, {"token": self.state.token, "url": link_for(self.state.host, self.state.port, self.state.token)})
+        if route == "/api/session/restart":
+            with self.state.lock:
+                busy = self.state.job["status"] == "running"
+            if busy:
+                return self._send(409, {"error": "A job is running. Restart when it has finished."})
+            from . import integrate
+
+            if not integrate.app_target()[1][0].endswith(".pyz"):
+                return self._send(409, {"error": "This copy is not an installed app; restart it from the terminal."})
+            self._send(200, {"ok": True})
+            threading.Thread(target=restart_server, args=(self.state, 1.0), daemon=True).start()
+            return None
         if route == "/api/shutdown":
             with self.state.lock:
                 busy = self.state.job["status"] == "running"
@@ -578,16 +615,171 @@ def make_server(host, port, keystore, token=None):
     return server, state
 
 
-def serve(host, port, keystore, open_browser=True):
-    """Run the web interface until Ctrl+C or the page's Stop button."""
+# -- session file, "already running", background mode and stop ------------------------
+SESSION_FILE = "web_session.json"
+BACKGROUND_ENV = "UVT_WEB_BACKGROUND"
+BACKGROUND_LOG = "web.log"
+
+
+def _session_path():
+    return os.path.join(env.config_dir(), SESSION_FILE)
+
+
+def load_session():
+    """Return the saved web session (token, host, port, pid), or {}."""
     try:
-        server, state = make_server(host, port, keystore)
+        with open(_session_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_session(data):
+    """Write the session file readable by this user only (it holds the session token)."""
+    os.makedirs(env.config_dir(), exist_ok=True)
+    path = _session_path()
+    temp = path + ".tmp"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    os.replace(temp, path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def link_for(host, port, token):
+    """Return the page address with the session token."""
+    shown = "127.0.0.1" if host in ("0.0.0.0", "::", "") else ("[%s]" % host if ":" in host else host)
+    return "http://%s:%d/#t=%s" % (shown, port, token)
+
+
+def _local_call(session, path, method="GET", timeout=3):
+    """Call a running UVT server on this device. Returns (status, body) or (0, {}) when nothing answers."""
+    host = session.get("host") or "127.0.0.1"
+    host = "127.0.0.1" if host in ("0.0.0.0", "", "localhost") else ("::1" if host == "::" else host)
+    shown = "[%s]" % host if ":" in host else host
+    request = urllib.request.Request("http://%s:%s%s" % (shown, session.get("port"), path), method=method,
+                                     data=b"{}" if method == "POST" else None,
+                                     headers={"X-UVT-Token": session.get("token") or "", "Content-Type": "application/json"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # never send the token to a proxy
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return response.status, json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        try:
+            return exc.code, json.loads(exc.read() or b"{}")
+        except ValueError:
+            return exc.code, {}
+    except (OSError, ValueError):
+        return 0, {}
+
+
+def running_session():
+    """Return the session of a UVT web interface that is answering right now, or None."""
+    session = load_session()
+    if not session.get("port") or not session.get("token"):
+        return None
+    status, body = _local_call(session, "/api/ping")
+    return session if status == 200 and body.get("app") == APP_NAME else None
+
+
+def stop_running():
+    """Stop the web interface recorded in the session file. Returns an exit code."""
+    session = running_session()
+    if not session:
+        console.info("The web interface is not running.")
+        return 0
+    status, body = _local_call(session, "/api/shutdown", "POST")
+    if status == 200:
+        console.ok("The web interface is stopping.")
+        return 0
+    console.error(body.get("error") or "The web interface did not accept the stop request (HTTP %s)." % status)
+    return 1
+
+
+def stop_command():
+    """Return the shell command that stops the web interface (for the Android notification button)."""
+    from . import integrate
+
+    python, args = integrate.app_target()
+    return " ".join(_shell_quote(part) for part in [python] + args + ["--gui", "--stop"])
+
+
+def _shell_quote(value):
+    import shlex
+
+    return shlex.quote(value)
+
+
+def start_background(host, port, open_browser=True, wait=25):
+    """Start the web interface as a detached process, so the terminal can close. Returns an exit code."""
+    from . import integrate
+
+    existing = running_session()
+    if existing:
+        url = link_for(existing.get("host", host), existing["port"], existing["token"])
+        console.plain("[OK]".ljust(console.TAG_WIDTH) + "The web interface is already running: " + url)   # not logged: token
+        if open_browser:
+            notify.open_url(url)
+        return 0
+    python, args = integrate.app_target()
+    command = [python] + args + ["--gui", "--host", host, "--port", str(port), "--no-browser"]
+    log_path = os.path.join(env.config_dir(), BACKGROUND_LOG)
+    os.makedirs(env.config_dir(), exist_ok=True)
+    child_env = dict(os.environ, **{BACKGROUND_ENV: "1"})
+    options = {"stdin": subprocess.DEVNULL, "env": child_env, "close_fds": True}
+    if os.name == "nt":
+        options["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        options["start_new_session"] = True           # survives the terminal (and Termux session) closing
+    # Owner-only: the server prints its session link into this log.
+    with os.fdopen(os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as log:
+        log.write("\n=== %s starting the web interface in the background ===\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+        log.flush()
+        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, **options)
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        session = running_session()
+        if session and session.get("pid") == process.pid:
+            url = link_for(host, session["port"], session["token"])
+            console.plain("[OK]".ljust(console.TAG_WIDTH) + "Running in the background: " + url)   # not logged: token
+            console.info("This terminal can be closed. Stop it from the page (System tab), the notification, or 'uvt --gui --stop'.")
+            if open_browser:
+                notify.open_url(url)
+            return 0
+        if process.poll() is not None:
+            break
+        time.sleep(0.4)
+    console.error("The web interface did not start. Details are in %s" % log_path)
+    return 1
+
+
+def serve(host, port, keystore, open_browser=True):
+    """Run the web interface until Ctrl+C, the page's Stop button or 'uvt --gui --stop'."""
+    existing = running_session()
+    if existing:
+        url = link_for(existing.get("host", host), existing["port"], existing["token"])
+        console.plain("[OK]".ljust(console.TAG_WIDTH) + "Already running; opening it: " + url)   # not logged: token
+        if open_browser:
+            notify.open_url(url)
+        return 0
+    background = os.environ.pop(BACKGROUND_ENV, "") == "1"
+    # The token survives restarts (kept in a file only this user can read), so a browser tab that lost it
+    # can be reopened from the widget or the terminal without starting a new server.
+    token = os.environ.pop(TOKEN_ENV, "") or load_session().get("token") or secrets.token_urlsafe(24)
+    try:
+        server, state = make_server(host, port, keystore, token=token)
     except OSError as exc:
         console.error("The web interface could not start on %s:%s (%s). Try another --port." % (host, port, exc))
         return 1
+    state.background = background
     actual_port = server.server_address[1]
-    shown_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else ("[%s]" % host if ":" in host else host)
-    url = "http://%s:%d/#t=%s" % (shown_host, actual_port, state.token)
+    save_session({"token": state.token, "host": host, "port": actual_port, "pid": os.getpid(),
+                  "started": int(time.time()), "background": background})
+    url = link_for(host, actual_port, state.token)
     console.section("UVT Web Interface")
     console.plain("[OK]".ljust(console.TAG_WIDTH) + "Open: " + url)      # not logged: the link carries the session token
     if host in ("0.0.0.0", "::"):
@@ -598,6 +790,10 @@ def serve(host, port, keystore, open_browser=True):
             console.plain("[INFO]".ljust(console.TAG_WIDTH) + "From another device: http://%s:%d/#t=%s" % (address, actual_port, state.token))
     console.info("Press Ctrl+C here (or Stop in the page) to shut it down.")
     console.add_sink(state.log_sink)
+    held = False
+    if background:
+        held = notify.wake_lock(True)          # keeps Android from suspending Termux while nobody watches
+        notify.web_notification(url, stop_command())
     if open_browser:
         notify.open_url(url)
     try:
@@ -616,5 +812,12 @@ def serve(host, port, keystore, open_browser=True):
                 console.warn("The running check was abandoned.")
                 os._exit(130)
         console.remove_sink(state.log_sink)
+        session = load_session()
+        if session.get("pid") == os.getpid():
+            save_session({"token": session.get("token")})      # keep the token, forget the dead server
+        if background:
+            notify.clear_web_notification()
+            if held:
+                notify.wake_lock(False)
     console.info("Web interface stopped.")
     return 0

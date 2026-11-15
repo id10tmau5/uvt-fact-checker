@@ -73,6 +73,9 @@ def build_parser():
     ui.add_argument("--host", default="127.0.0.1", help="Address for --gui (use 0.0.0.0 to allow your network).")
     ui.add_argument("--port", type=int, default=8787, help="Port for --gui (default 8787).")
     ui.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically.")
+    ui.add_argument("--background", action="store_true",
+                    help="With --gui: run the web interface detached, so the terminal (or Termux session) can close.")
+    ui.add_argument("--stop", action="store_true", help="With --gui: stop the running web interface.")
 
     cfg = parser.add_argument_group("configuration")
     cfg.add_argument("--keys", action="store_true", help="Add, replace or remove saved API keys.")
@@ -389,7 +392,7 @@ def reset_environment(assume_yes):
     also_reports = console.confirm(" Also delete all saved reports?", assume_yes=False) if not assume_yes else False
     remove_config_files()
     shutil.rmtree(env.temp_root(), ignore_errors=True)
-    for name in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh"):
+    for name in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh", os.path.join("tasks", "UVT_Web_UI.sh")):
         path = os.path.join(env.shortcuts_dir(), name)
         if os.path.exists(path):
             os.remove(path)
@@ -439,6 +442,10 @@ def start_gui(args):
     """Start the web interface and block until it is stopped."""
     from . import webui
 
+    if args.stop:
+        return webui.stop_running()
+    if args.background:
+        return webui.start_background(args.host, args.port, open_browser=not args.no_browser)
     keystore, problem = open_keystore(sys.stdin.isatty())
     if problem:
         console.error(problem)

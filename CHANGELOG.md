@@ -67,6 +67,12 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   with Undo/Restore, section and per-claim view/copy, Re-run; separate Keys tab with key tests; System tab with
   Update UVT (check, commit list, install, automatic restart, last checked/updated), clearable model/search holds,
   health check and diagnostics; light/dark theme and browser notifications.
+- **Web sessions:** the session link survives restarts and is remembered by the browser, so a closed tab reopens at
+  the bare address; starting `uvt --gui` (or the widget) while it is already running just reopens the page; a
+  reconnect screen accepts a pasted link. `uvt --gui --background` runs it detached (wake lock and an Android
+  notification with Open/Stop buttons) and `uvt --gui --stop` stops it. The UVT_Web_UI widget is now a background task
+  (`~/.shortcuts/tasks/`), so no Termux session stays open. System tab: Restart web interface, New session link,
+  Copy link.
 - Structured progress events (`progress.py`), report library (`library.py`) and updater (`updater.py`); the installers
   record the source checkout and replace `uvt.pyz` atomically.
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification

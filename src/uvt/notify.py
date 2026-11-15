@@ -15,6 +15,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import threading
 
 from . import console, env
 
@@ -29,14 +30,49 @@ def _run(command, timeout=15):
         return False
 
 
+_wake = {"holders": 0}
+_wake_lock_guard = threading.Lock()
+
+
 def wake_lock(acquire):
-    """Hold or release the Android wake lock so long jobs survive screen-off."""
+    """Hold or release the Android wake lock so long jobs survive screen-off.
+
+    Counted: a check that finishes inside a background web interface releases
+    its own hold without dropping the server's.
+    """
     if not env.IS_TERMUX:
         return False
     tool = "termux-wake-lock" if acquire else "termux-wake-unlock"
     if not shutil.which(tool):
         return False
-    return _run([tool])
+    with _wake_lock_guard:
+        if acquire:
+            _wake["holders"] += 1
+            return _run([tool]) if _wake["holders"] == 1 else True
+        if _wake["holders"] <= 0:
+            return False
+        _wake["holders"] -= 1
+        return _run([tool]) if _wake["holders"] == 0 else True
+
+
+WEB_NOTIFICATION_ID = "uvt-web"
+
+
+def web_notification(url, stop_command):
+    """Show a lasting Android notification for a background web interface: tap opens it, Stop stops it."""
+    if not (env.IS_TERMUX and shutil.which("termux-notification")):
+        return False
+    return _run(["termux-notification", "--id", WEB_NOTIFICATION_ID, "--ongoing", "--priority", "low",
+                 "-t", "UVT web interface is running", "-c", "Tap to open it. Stop ends the server.",
+                 "--action", "termux-open-url " + shlex.quote(url),
+                 "--button1", "Open", "--button1-action", "termux-open-url " + shlex.quote(url),
+                 "--button2", "Stop", "--button2-action", stop_command])
+
+
+def clear_web_notification():
+    """Remove the background web interface notification."""
+    if env.IS_TERMUX and shutil.which("termux-notification-remove"):
+        _run(["termux-notification-remove", WEB_NOTIFICATION_ID])
 
 
 def notify(title, text, report_path=""):

@@ -45,7 +45,7 @@ The installer uses Termux's own NumPy and PyTorch packages and creates:
 | --- | --- |
 | `uvt` command | `$PREFIX/bin/uvt` |
 | Home-screen widget: ask for a link and check it | `~/.shortcuts/UVT_Quick_Check.sh` |
-| Home-screen widget: open the web interface | `~/.shortcuts/UVT_Web_UI.sh` |
+| Home-screen widget: open the web interface (background task, no terminal) | `~/.shortcuts/tasks/UVT_Web_UI.sh` |
 | Share-sheet hook (Share -> Termux in any app) | `~/bin/termux-url-opener` |
 | Compatibility launcher for an existing v1 widget | `~/universal_video_transcriber.py` |
 
@@ -136,7 +136,8 @@ start working immediately. Change it any time with `uvt --set default_provider=<
 | `--max-claims N` | How many claims to research (1-25, default 8). |
 | `--set KEY=VALUE` with another action | Settings are saved first, then the other action runs (for example `--set quality=best --show-settings`). |
 | `-o, --open` | Open the report when finished. |
-| `--gui [--host H] [--port N] [--no-browser]` | Start the web interface. |
+| `--gui [--host H] [--port N] [--no-browser]` | Start the web interface (or reopen it when it is already running). |
+| `--gui --background` / `--gui --stop` | Run it detached so the terminal can close (Android: notification with Open/Stop) / stop it. |
 | `--keys` | Key manager (one key at a time; optional passphrase protection). |
 | `--set KEY=VALUE`, `--show-settings` | Change or list settings. |
 | `--install [--force]` | Create the command, shortcuts and share hook. |
@@ -204,6 +205,8 @@ never sent back to the browser. Tabs:
 | **Keys** | Save, remove and **Test** each API key (Test makes one small real request). |
 | **Settings** | Defaults, search and local-model addresses, report copying, browser notification when a check finishes. |
 | **System** | **Update UVT** (check the repository, list new commits, install; the page reconnects after the automatic restart; shows last checked and last updated), model and search **holds** with countdowns (clear one or all), health check, diagnostics bundle download, stop the server. |
+
+The session link is kept in `web_session.json` (owner-only) and in the browser, so a closed tab can be reopened at `http://127.0.0.1:8787`; if the browser lost it, tap the widget or run `uvt --gui` again: a running server is reused, not restarted. **New session link** (System) invalidates every old link.
 
 Notes, tags, pins and locks are stored in `.uvt-library.json` in the reports folder; deleted reports in `.uvt-trash/`.
 Update UVT needs the git checkout you installed from: running `install.sh` / `install.ps1` from your clone records it.

@@ -214,7 +214,13 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 </div>
 <main>
   <div id="banner" class="banner hidden"></div>
-  <div id="fatal" class="card hidden"></div>
+  <div id="fatal" class="card hidden">
+    <h2>Reconnect to UVT</h2>
+    <p class="msg bad" id="fatalmsg" style="margin-top:0"></p>
+    <p class="small muted">This page needs the session link UVT printed. The easiest way back: tap the <b>UVT_Web_UI</b> widget or run <code>uvt --gui</code>. If the web interface is already running, that simply reopens this page with the right link; nothing is restarted.</p>
+    <label class="field" for="relink">…or paste the link (or just the part after <code>#t=</code>)</label>
+    <div class="row"><input type="text" id="relink" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 240px"><button class="btn primary" id="relinkgo">Connect</button></div>
+  </div>
 
   <!-- ===================== CHECK ===================== -->
   <section id="tab-check">
@@ -416,9 +422,16 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       <button class="btn" id="diagzip">Download diagnostics bundle</button>
     </div>
     <div class="card">
-      <h2>Server</h2>
-      <p class="small muted" style="margin-top:0" id="serverinfo"></p>
-      <button class="btn danger" id="stop">Stop the web interface</button>
+      <h2>Server &amp; session</h2>
+      <dl class="kv" id="sessinfo"></dl>
+      <p class="small muted" id="serverinfo"></p>
+      <div class="row"><input type="password" id="sesslink" readonly style="flex:1 1 220px" aria-label="Session link"><button class="btn sm" id="sessshow">Show</button><button class="btn sm" id="sesscopy">Copy link</button></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="restart">Restart web interface</button>
+        <button class="btn" id="rotate">New session link</button>
+        <button class="btn danger" id="stop">Stop the web interface</button>
+      </div>
+      <div id="sessmsg" class="msg"></div>
     </div>
   </section>
 </main>
@@ -428,12 +441,13 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 "use strict";
 (function () {
   // ---------------------------------------------------------------- session & helpers
+  // The session token is kept in this browser, so reopening the bare address (or a lost tab) works
+  // while the same server keeps running. "New session link" in System replaces it.
   var token = "";
   var tm = location.hash.match(/t=([\w-]+)/);
-  try {
-    if (tm) { token = tm[1]; sessionStorage.setItem("uvt-token", token); history.replaceState(null, "", location.pathname); }
-    else { token = sessionStorage.getItem("uvt-token") || ""; }
-  } catch (e) { if (tm) { token = tm[1]; } }
+  function keepToken(value) { token = value; try { localStorage.setItem("uvt-token", value); sessionStorage.setItem("uvt-token", value); } catch (e) {} }
+  if (tm) { keepToken(tm[1]); try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+  else { try { token = localStorage.getItem("uvt-token") || sessionStorage.getItem("uvt-token") || ""; } catch (e) {} }
   var store = {
     get: function (k, d) { try { var v = localStorage.getItem("uvt-" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set: function (k, v) { try { localStorage.setItem("uvt-" + k, JSON.stringify(v)); } catch (e) {} }
@@ -572,7 +586,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       state = s;
       $("ver").textContent = "v" + s.version + " · " + s.platform;
       $("outdir").textContent = "Stored in " + s.output_dir;
-      $("serverinfo").textContent = "Version " + s.version + " on " + s.platform + ". Stopping ends this page; start it again with 'uvt --gui' or the UVT_Web_UI widget.";
+      $("serverinfo").textContent = "Restart reloads UVT without losing this page. A new session link locks out every other tab and device that has the old one. After Stop, start it again with the UVT_Web_UI widget or 'uvt --gui'.";
       var provs = providerOptions(), pick = function (list) { return list.map(function (v) { return [v, v]; }); };
       fill($("provider"), provs, $("provider").value || s.settings.default_provider || "none");
       fill($("s-default_provider"), [["", "Ask every time"]].concat(provs), s.settings.default_provider || "");
@@ -1002,7 +1016,42 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   });
 
   // ---------------------------------------------------------------- system
-  function loadSystem() { loadUpdate(); loadHolds(); loadDoctor(); }
+  function loadSystem() { loadUpdate(); loadHolds(); loadDoctor(); loadSession(); }
+  function loadSession() {
+    api("/api/session").then(function (s) {
+      $("sesslink").value = s.url; $("sesslink").type = "password"; $("sessshow").textContent = "Show";
+      var dl = $("sessinfo"); dl.innerHTML = "";
+      [["Mode", s.background ? "Background (no terminal; stop it here or from the notification)" : "Foreground (in a terminal)"],
+       ["Running since", when(s.started)], ["Process", String(s.pid)]].concat(s.lan ? [["Other devices", "Use Copy link, then replace 127.0.0.1 with this device's address"]] : [])
+        .forEach(function (x) { dl.appendChild(el("dt", "", x[0])); dl.appendChild(el("dd", "", x[1])); });
+    }).catch(function (e) { setMsg($("sessmsg"), e.message, "bad"); });
+  }
+  $("sessshow").addEventListener("click", function () { var i = $("sesslink"), show = i.type === "password"; i.type = show ? "text" : "password"; $("sessshow").textContent = show ? "Hide" : "Show"; });
+  $("sesscopy").addEventListener("click", function (ev) { copy($("sesslink").value, ev.currentTarget); });
+  $("rotate").addEventListener("click", function () {
+    if (!confirm("Create a new session link? Other tabs and devices using the old link will have to reconnect.")) { return; }
+    api("/api/session/rotate", "POST", {}).then(function (r) { keepToken(r.token); setMsg($("sessmsg"), "New link created and saved in this browser.", "ok"); loadSession(); })
+      .catch(function (e) { setMsg($("sessmsg"), e.message, "bad"); });
+  });
+  $("restart").addEventListener("click", function () {
+    if (!confirm("Restart the web interface? This page reconnects by itself in a few seconds.")) { return; }
+    api("/api/session/restart", "POST", {}).then(function () { waitForRestart("Restarting the web interface…"); })
+      .catch(function (e) { setMsg($("sessmsg"), e.message, "bad"); });
+  });
+  function waitForRestart(text) {
+    clearTimeout(pollTimer);
+    var b = $("banner"); b.classList.remove("hidden"); b.textContent = text;
+    var tries = 0;
+    (function again() {
+      setTimeout(function () {
+        tries += 1;
+        api("/api/ping").then(function () {
+          b.textContent = "Reconnected."; setTimeout(function () { b.classList.add("hidden"); }, 2500);
+          loadState().then(function () { loadSystem(); poll(); });
+        }, function () { if (tries < 60) { again(); } else { b.textContent = "The web interface did not come back. Start it with the UVT_Web_UI widget or 'uvt --gui'."; } });
+      }, 1500);
+    }());
+  }
   function loadUpdate() {
     api("/api/update").then(renderUpdate).catch(function (e) { setMsg($("updmsg"), e.message, "bad"); });
   }
@@ -1070,9 +1119,20 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 
   // ---------------------------------------------------------------- start
   setConsole(consoleOn);
-  loadState().then(function () { refreshReportCount(); poll(); }).catch(function (e) {
-    var box = $("fatal"); box.classList.remove("hidden"); box.textContent = e.message;
+  function showReconnect(message) {
+    $("fatal").classList.remove("hidden"); $("fatalmsg").textContent = message;
     TABS.forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
+  }
+  $("relinkgo").addEventListener("click", function () {
+    var v = $("relink").value.trim(), m = v.match(/t=([\w-]+)/) || v.match(/^([\w-]{16,})$/);
+    if (!m) { $("fatalmsg").textContent = "That does not look like a UVT session link."; return; }
+    keepToken(m[1]); location.reload();
+  });
+  loadState().then(function () { refreshReportCount(); poll(); }).catch(function (e) {
+    var why = e instanceof TypeError ? "The web interface is not running. Start it with the UVT_Web_UI widget or 'uvt --gui', then reload this page."
+      : !token ? "This browser does not have the session link yet."
+      : /token/.test(e.message) ? "The saved session link is no longer valid (the web interface was given a new one)." : e.message;
+    showReconnect(why);
   });
 }());
 </script>

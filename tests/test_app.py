@@ -695,6 +695,56 @@ class UpdaterTests(helpers.IsolatedCase):
         self.assertEqual(info["branch"], "main")
 
 
+class WebSessionTests(helpers.IsolatedCase):
+    """Background start, "already running" reuse, stop, new link and the session file."""
+
+    def free_port(self):
+        import socket
+
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            return probe.getsockname()[1]
+
+    def test_background_start_reuse_and_stop(self):
+        port = self.free_port()
+        opened = []
+        original = webui.notify.open_url
+        webui.notify.open_url = opened.append
+        self.addCleanup(lambda: setattr(webui.notify, "open_url", original))
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=True), 0)
+        self.addCleanup(webui.stop_running)
+        session = webui.running_session()
+        self.assertEqual(session["port"], port)
+        self.assertTrue(session["background"])
+        self.assertEqual(stat.S_IMODE(os.stat(webui._session_path()).st_mode), 0o600)
+        self.assertEqual(opened, [webui.link_for("127.0.0.1", port, session["token"])])
+        # a second start (the widget tapped again, 'uvt --gui') reopens the same server and token
+        self.assertEqual(webui.serve("127.0.0.1", port, None, open_browser=True), 0)
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
+        self.assertEqual(webui.running_session()["pid"], session["pid"])
+        status, body = webui._local_call(session, "/api/session/rotate", "POST")
+        self.assertEqual(status, 200)
+        self.assertNotEqual(body["token"], session["token"])
+        self.assertEqual(webui._local_call(session, "/api/ping")[0], 401)               # the old link stops working
+        self.assertEqual(webui.stop_running(), 0)
+        deadline = time.time() + 15
+        while time.time() < deadline and webui.running_session():
+            time.sleep(0.2)
+        self.assertIsNone(webui.running_session())
+        self.assertEqual(webui.load_session(), {"token": body["token"]})                 # token kept for the next start
+        self.assertEqual(webui.stop_running(), 0)                                        # nothing running: still fine
+
+    def test_cli_flags(self):
+        calls = []
+        original_stop, original_bg = webui.stop_running, webui.start_background
+        webui.stop_running = lambda: calls.append("stop") or 0
+        webui.start_background = lambda host, port, open_browser=True: calls.append(("bg", host, port, open_browser)) or 0
+        self.addCleanup(lambda: (setattr(webui, "stop_running", original_stop), setattr(webui, "start_background", original_bg)))
+        self.assertEqual(cli.main(["--gui", "--stop"]), 0)
+        self.assertEqual(cli.main(["--gui", "--background", "--port", "9000", "--no-browser"]), 0)
+        self.assertEqual(calls, ["stop", ("bg", "127.0.0.1", 9000, False)])
+
+
 class IntegrateTests(helpers.IsolatedCase):
     def setUp(self):
         super().setUp()
@@ -800,7 +850,9 @@ class IntegrateTests(helpers.IsolatedCase):
         integrate.write_termux_hooks(launcher, force=True)
         self.assertIn(integrate.MARKER, helpers.read_text(foreign))
         self.assertEqual(len(glob.glob(foreign + ".*.bak")), 1)
-        for name in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh"):
+        self.assertFalse(os.path.exists(os.path.join(shortcuts, "UVT_Web_UI.sh")))          # moved to tasks/: no terminal
+        self.assertIn("--gui --background", helpers.read_text(os.path.join(shortcuts, "tasks", "UVT_Web_UI.sh")))
+        for name in ("UVT_Quick_Check.sh", os.path.join("tasks", "UVT_Web_UI.sh")):
             path = os.path.join(shortcuts, name)
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o700)
             self.assertEqual(subprocess.run(["bash", "-n", path]).returncode, 0)
