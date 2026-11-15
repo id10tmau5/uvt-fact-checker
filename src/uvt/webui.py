@@ -9,27 +9,28 @@
 #                     only unless --host says otherwise; every API call needs
 #                     the session token printed at start-up.
 #  Requirements     : Python 3.9+
-#  Associated Files : webui.html (the page), pipeline.py, progress.py, library.py,
+#  Associated Files : webui.html (the page), standby.py (standby listener and
+#                     shared helpers), pipeline.py, progress.py, library.py,
 #                     updater.py, health.py, settings.py, keystore.py
 # ==============================================================================
 """Local web interface for UVT."""
 
-import ipaddress
 import json
 import os
-import pkgutil
 import re
 import secrets
 import socket
 import subprocess
+import sys
 import threading
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import APP_NAME, __version__, console, env, health, library, net, notify, progress, providers, updater
+from . import standby as standby_mod
+from .standby import (BACKGROUND_ENV, STANDBY_ARG, TOKEN_ENV, host_allowed, link_for,  # noqa: F401
+                      load_session, save_session)
 from . import settings as settings_mod
 from .keystore import SERVICE_KEYS, KeystoreError
 from .pipeline import JobOptions, run_job
@@ -37,23 +38,6 @@ from .pipeline import JobOptions, run_job
 MAX_JSON_BYTES = 256 * 1024
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
 MAX_LOG_LINES = 2000
-SERVICE_WORKER = b"""'use strict';
-// UVT offline shell: only the page itself is kept, never API answers or reports.
-const SHELL = 'uvt-shell-v1';
-self.addEventListener('install', function () { self.skipWaiting(); });
-self.addEventListener('activate', function (event) { event.waitUntil(self.clients.claim()); });
-self.addEventListener('fetch', function (event) {
-  var url = new URL(event.request.url);
-  if (event.request.mode !== 'navigate' || (url.pathname !== '/' && url.pathname !== '/index.html')) { return; }
-  event.respondWith(fetch(event.request).then(function (response) {
-    if (response.ok) { var copy = response.clone(); caches.open(SHELL).then(function (cache) { cache.put('/', copy); }); }
-    return response;
-  }).catch(function () {
-    return caches.match('/').then(function (cached) { return cached || Response.error(); });
-  }));
-});
-"""
-TOKEN_ENV = "UVT_WEB_TOKEN"     # set only when the server restarts itself after an update
 _UPLOAD_NAME_RE = re.compile(r"[^\w.\- ]+")
 EDITABLE_SETTINGS = ("default_provider", "quality", "whisper_model", "language", "research_mode", "max_claims",
                      "fetch_pages", "searxng_url", "local_base_url", "export_dir", "auto_open", "models.local")
@@ -74,6 +58,7 @@ class AppState:
         self.worker = None
         self.restarting = False
         self.background = False
+        self.stop_mode = "full"          # "standby" when Stop should leave the standby listener
         self.started = time.time()
 
     def log_sink(self, tag, message):
@@ -294,22 +279,6 @@ def key_test(state, name):
     return 400, {"error": "Unknown key name."}
 
 
-def host_allowed(host_header, bound_host):
-    """Reject requests whose Host header is a foreign name (DNS-rebinding defence)."""
-    host = (host_header or "").strip().lower()
-    if host.startswith("["):
-        host = host[1:].split("]")[0]
-    else:
-        host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-    if host in ("localhost", "127.0.0.1", "::1", bound_host.lower()):
-        return True
-    try:
-        ipaddress.ip_address(host)
-        return True          # reached by IP address (LAN mode); rebinding needs a hostname
-    except ValueError:
-        return False
-
-
 class Handler(BaseHTTPRequestHandler):
     """Request handler for the page and its JSON API."""
 
@@ -323,35 +292,12 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- response helpers --------------------------------------------------
     def _send(self, status, body, content_type="application/json; charset=utf-8", nonce=""):
-        """Send one complete response. Scripts only run when they carry this response's nonce."""
-        data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy",
-                         "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src %s; " % (("'nonce-%s'" % nonce) if nonce else "'none'") +
-                         "img-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-        self.end_headers()
-        self.wfile.write(data)
+        """Send one complete response with UVT's security headers."""
+        standby_mod.send(self, status, body, content_type, nonce)
 
     def _authorised(self):
         """Check the Host header, the Origin (for writes) and the session token."""
-        if not host_allowed(self.headers.get("Host"), self.state.host):
-            self._send(403, {"error": "Forbidden host."})
-            return False
-        origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlparse(origin).netloc != (self.headers.get("Host") or ""):
-            self._send(403, {"error": "Cross-site request refused."})
-            return False
-        supplied = self.headers.get("X-UVT-Token") or ""
-        if not secrets.compare_digest(supplied.encode("utf-8"), self.state.token.encode("utf-8")):
-            self._send(401, {"error": "Missing or wrong session token. Open the link UVT printed when it started."})
-            return False
-        return True
+        return standby_mod.authorised(self, self.state.host, self.state.token)
 
     def _json_body(self):
         """Read and parse a small JSON request body; return None after replying on error."""
@@ -379,18 +325,8 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlparse(self.path)
         query = urllib.parse.parse_qs(parsed.query)
         arg = lambda name, default="": query.get(name, [default])[0]
-        if parsed.path in ("/", "/index.html"):
-            if not host_allowed(self.headers.get("Host"), self.state.host):
-                return self._send(403, b"Forbidden host.", "text/plain; charset=utf-8")
-            page = pkgutil.get_data("uvt", "webui.html") or b"UVT web page is missing from this build."
-            nonce = secrets.token_urlsafe(16)
-            return self._send(200, page.replace(b"__UVT_NONCE__", nonce.encode("ascii")), "text/html; charset=utf-8", nonce=nonce)
-        if parsed.path == "/sw.js":
-            # Keeps a copy of the page so a reload after the server stopped shows UVT's own
-            # "not running" screen (and reconnects by itself) instead of the browser's error page.
-            if not host_allowed(self.headers.get("Host"), self.state.host):
-                return self._send(403, b"Forbidden host.", "text/plain; charset=utf-8")
-            return self._send(200, SERVICE_WORKER, "text/javascript; charset=utf-8")
+        if standby_mod.serve_page(self, standby_mod.page_bytes(), self.state.host):
+            return None
         if not parsed.path.startswith("/api/"):
             return self._send(404, {"error": "Not found."})
         if not self._authorised():
@@ -403,6 +339,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "lan": ("http://%s:%d/#t=%s" % (lan_address(), self.state.port, self.state.token))
                                     if self.state.host in ("0.0.0.0", "::") else "",
                                     "background": self.state.background, "pid": os.getpid(),
+                                    "standby": standby_mod.standby_supported(self.state.background),
                                     "started": self.state.started})
         if route == "/api/state":
             return self._send(200, public_state(self.state))
@@ -527,7 +464,9 @@ class Handler(BaseHTTPRequestHandler):
                 busy = self.state.job["status"] == "running"
             if busy:
                 return self._send(409, {"error": "A job is still running. Wait for it to finish, then stop the web interface."})
-            self._send(200, {"ok": True})
+            full = bool(payload.get("full")) or not standby_mod.standby_supported(self.state.background)
+            self.state.stop_mode = "full" if full else "standby"
+            self._send(200, {"ok": True, "standby": not full})
             threading.Thread(target=self.state.server.shutdown, daemon=True).start()
             return None
         return self._send(404, {"error": "Not found."})
@@ -671,118 +610,95 @@ def make_server(host, port, keystore, token=None):
     return server, state
 
 
-# -- session file, "already running", background mode and stop ------------------------
-SESSION_FILE = "web_session.json"
-BACKGROUND_ENV = "UVT_WEB_BACKGROUND"
+# -- session file, "already running", background mode, standby and stop -------------------
 BACKGROUND_LOG = "web.log"
-
-
-def _session_path():
-    return os.path.join(env.config_dir(), SESSION_FILE)
-
-
-def load_session():
-    """Return the saved web session (token, host, port, pid), or {}."""
-    try:
-        with open(_session_path(), encoding="utf-8") as handle:
-            data = json.load(handle)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def save_session(data):
-    """Write the session file readable by this user only (it holds the session token)."""
-    os.makedirs(env.config_dir(), exist_ok=True)
-    path = _session_path()
-    temp = path + ".tmp"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(temp, path)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
-
-
-def link_for(host, port, token):
-    """Return the page address with the session token."""
-    shown = "127.0.0.1" if host in ("0.0.0.0", "::", "") else ("[%s]" % host if ":" in host else host)
-    return "http://%s:%d/#t=%s" % (shown, port, token)
-
-
-def _local_call(session, path, method="GET", timeout=3):
-    """Call a running UVT server on this device. Returns (status, body) or (0, {}) when nothing answers."""
-    host = session.get("host") or "127.0.0.1"
-    host = "127.0.0.1" if host in ("0.0.0.0", "", "localhost") else ("::1" if host == "::" else host)
-    shown = "[%s]" % host if ":" in host else host
-    request = urllib.request.Request("http://%s:%s%s" % (shown, session.get("port"), path), method=method,
-                                     data=b"{}" if method == "POST" else None,
-                                     headers={"X-UVT-Token": session.get("token") or "", "Content-Type": "application/json"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # never send the token to a proxy
-    try:
-        with opener.open(request, timeout=timeout) as response:
-            return response.status, json.loads(response.read() or b"{}")
-    except urllib.error.HTTPError as exc:
-        try:
-            return exc.code, json.loads(exc.read() or b"{}")
-        except ValueError:
-            return exc.code, {}
-    except (OSError, ValueError):
-        return 0, {}
+_session_path = standby_mod.session_path
+_local_call = standby_mod.local_call
 
 
 def running_session():
-    """Return the session of a UVT web interface that is answering right now, or None."""
+    """Return the session of a UVT web interface answering right now, or None.
+
+    The result's "standby" says whether it is the full interface or the standby listener.
+    """
     session = load_session()
     if not session.get("port") or not session.get("token"):
         return None
     status, body = _local_call(session, "/api/ping")
-    return session if status == 200 and body.get("app") == APP_NAME else None
+    if status != 200 or body.get("app") != APP_NAME:
+        return None
+    session["standby"] = bool(body.get("standby"))
+    return session
 
 
-def stop_running():
-    """Stop the web interface recorded in the session file. Returns an exit code."""
+def wake_standby(session, wait=25):
+    """Ask the standby listener to start the full web interface; return its session, or None."""
+    status, _body = _local_call(session, "/api/standby/start", "POST")
+    if status != 200:
+        return None
+    deadline = time.time() + wait
+    while time.time() < deadline:
+        time.sleep(0.4)
+        current = running_session()
+        if current and not current.get("standby"):
+            return current
+    return None
+
+
+def _open_existing(session, host, open_browser, label):
+    """Reuse a server that is already there (waking it from standby first). Returns an exit code."""
+    if session.get("standby"):
+        console.info("Starting the web interface from standby...")
+        session = wake_standby(session)
+        if not session:
+            console.error("The web interface did not start from standby. Details are in %s"
+                          % os.path.join(env.config_dir(), BACKGROUND_LOG))
+            return 1
+    url = link_for(session.get("host", host), session["port"], session["token"])
+    console.plain("[OK]".ljust(console.TAG_WIDTH) + label + url)      # not logged: the link carries the token
+    if open_browser:
+        notify.open_url(url)
+    return 0
+
+
+def stop_running(standby=False):
+    """Stop the web interface recorded in the session file. Returns an exit code.
+
+    standby=True leaves the small standby listener (background servers only), so the
+    page or the notification can start it again; otherwise everything shuts down.
+    """
     session = running_session()
     if not session:
         console.info("The web interface is not running.")
         return 0
-    status, body = _local_call(session, "/api/shutdown", "POST")
+    if session.get("standby") and standby:
+        console.info("The web interface is already stopped (standing by). 'uvt --gui --stop' shuts it down completely.")
+        return 0
+    status, body = _local_call(session, "/api/shutdown", "POST", {"full": not standby})
     if status == 200:
-        console.ok("The web interface is stopping.")
+        console.ok("The web interface is stopping; it stands by for a restart." if body.get("standby")
+                   else "The web interface is shutting down.")
         return 0
     console.error(body.get("error") or "The web interface did not accept the stop request (HTTP %s)." % status)
     return 1
 
 
 def stop_command():
-    """Return the shell command that stops the web interface (for the Android notification button)."""
-    from . import integrate
-
-    python, args = integrate.app_target()
-    return " ".join(_shell_quote(part) for part in [python] + args + ["--gui", "--stop"])
+    """Return the shell command for the notification's Stop button (stop, keep the standby listener)."""
+    return standby_mod.shell_command("--gui", "--stop", "--standby")
 
 
-def _shell_quote(value):
-    import shlex
-
-    return shlex.quote(value)
+def shutdown_command():
+    """Return the shell command for the notification's Shut down button."""
+    return standby_mod.shell_command("--gui", "--stop")
 
 
 def start_background(host, port, open_browser=True, wait=25):
     """Start the web interface as a detached process, so the terminal can close. Returns an exit code."""
-    from . import integrate
-
     existing = running_session()
     if existing:
-        url = link_for(existing.get("host", host), existing["port"], existing["token"])
-        console.plain("[OK]".ljust(console.TAG_WIDTH) + "The web interface is already running: " + url)   # not logged: token
-        if open_browser:
-            notify.open_url(url)
-        return 0
-    python, args = integrate.app_target()
-    command = [python] + args + ["--gui", "--host", host, "--port", str(port), "--no-browser"]
+        return _open_existing(existing, host, open_browser, "The web interface is running: ")
+    command = standby_mod.uvt_command("--gui", "--host", host, "--port", str(port), "--no-browser")
     log_path = os.path.join(env.config_dir(), BACKGROUND_LOG)
     os.makedirs(env.config_dir(), exist_ok=True)
     child_env = dict(os.environ, **{BACKGROUND_ENV: "1"})
@@ -799,7 +715,7 @@ def start_background(host, port, open_browser=True, wait=25):
     deadline = time.time() + wait
     while time.time() < deadline:
         session = running_session()
-        if session and session.get("pid") == process.pid:
+        if session and session.get("pid") == process.pid and not session.get("standby"):
             url = link_for(host, session["port"], session["token"])
             console.plain("[OK]".ljust(console.TAG_WIDTH) + "Running in the background: " + url)   # not logged: token
             console.info("This terminal can be closed. Stop it from the page (System tab), the notification, or 'uvt --gui --stop'.")
@@ -813,15 +729,27 @@ def start_background(host, port, open_browser=True, wait=25):
     return 1
 
 
+def enter_standby(host, port, token):
+    """Replace this process with the standby listener (same pid, same port, same token)."""
+    command = standby_mod.uvt_command(STANDBY_ARG, host, str(port))
+    os.environ[TOKEN_ENV] = token
+    console.info("Web interface stopped; standing by so the page or the notification can start it again.")
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os.execv(command[0], command)
+    except OSError as exc:
+        os.environ.pop(TOKEN_ENV, None)
+        console.warn("Could not stand by (%s); the web interface is off." % exc)
+        notify.clear_web_notification()
+        standby_mod.show_off_notification()
+
+
 def serve(host, port, keystore, open_browser=True):
     """Run the web interface until Ctrl+C, the page's Stop button or 'uvt --gui --stop'."""
     existing = running_session()
     if existing:
-        url = link_for(existing.get("host", host), existing["port"], existing["token"])
-        console.plain("[OK]".ljust(console.TAG_WIDTH) + "Already running; opening it: " + url)   # not logged: token
-        if open_browser:
-            notify.open_url(url)
-        return 0
+        return _open_existing(existing, host, open_browser, "Already running; opening it: ")
     background = os.environ.pop(BACKGROUND_ENV, "") == "1"
     # The token survives restarts (kept in a file only this user can read), so a browser tab that lost it
     # can be reopened from the widget or the terminal without starting a new server.
@@ -849,7 +777,7 @@ def serve(host, port, keystore, open_browser=True):
     held = False
     if background:
         held = notify.wake_lock(True)          # keeps Android from suspending Termux while nobody watches
-        notify.web_notification(url, stop_command())
+        notify.web_notification(url, stop_command(), shutdown_command())
     if open_browser:
         notify.open_url(url)
     try:
@@ -868,12 +796,14 @@ def serve(host, port, keystore, open_browser=True):
                 console.warn("The running check was abandoned.")
                 os._exit(130)
         console.remove_sink(state.log_sink)
-        session = load_session()
-        if session.get("pid") == os.getpid():
-            save_session({"token": session.get("token")})      # keep the token, forget the dead server
-        if background:
-            notify.clear_web_notification()
-            if held:
-                notify.wake_lock(False)
+        standby_mod.forget_server()                    # keep the token, forget the dead server
+        if held:
+            notify.wake_lock(False)
+    if state.stop_mode == "standby" and standby_mod.standby_supported(background):
+        enter_standby(host, actual_port, state.token)  # returns only if that failed
+        return 0
+    if background:
+        notify.clear_web_notification()
+        standby_mod.show_off_notification()
     console.info("Web interface stopped.")
     return 0

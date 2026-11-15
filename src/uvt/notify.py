@@ -58,15 +58,40 @@ def wake_lock(acquire):
 WEB_NOTIFICATION_ID = "uvt-web"
 
 
-def web_notification(url, stop_command):
-    """Show a lasting Android notification for a background web interface: tap opens it, Stop stops it."""
+def web_notification(url, stop_command, shutdown_command):
+    """Show a lasting notification for a running background web interface: Open, Stop (standby), Shut down."""
     if not (env.IS_TERMUX and shutil.which("termux-notification")):
         return False
     return _run(["termux-notification", "--id", WEB_NOTIFICATION_ID, "--ongoing", "--priority", "low",
-                 "-t", "UVT web interface is running", "-c", "Tap to open it. Stop ends the server.",
+                 "-t", "UVT web interface is running",
+                 "-c", "Tap to open it. Stop pauses it (the page can start it again); Shut down turns it off.",
                  "--action", "termux-open-url " + shlex.quote(url),
                  "--button1", "Open", "--button1-action", "termux-open-url " + shlex.quote(url),
-                 "--button2", "Stop", "--button2-action", stop_command])
+                 "--button2", "Stop", "--button2-action", stop_command,
+                 "--button3", "Shut down", "--button3-action", shutdown_command])
+
+
+def web_standby_notification(url, start_and_open, start_command, shutdown_command):
+    """Show the notification for a stopped (standby) web interface: tap starts and opens it."""
+    if not (env.IS_TERMUX and shutil.which("termux-notification")):
+        return False
+    return _run(["termux-notification", "--id", WEB_NOTIFICATION_ID, "--ongoing", "--priority", "low",
+                 "-t", "UVT web interface is stopped",
+                 "-c", "Start brings it back (an open page reconnects by itself). Shut down turns it off completely.",
+                 "--action", start_and_open,
+                 "--button1", "Start", "--button1-action", start_command,
+                 "--button2", "Shut down", "--button2-action", shutdown_command])
+
+
+def web_off_notification(start_and_open, start_command):
+    """After a full shut down: a dismissable notification that can start the web interface again."""
+    if not (env.IS_TERMUX and shutil.which("termux-notification")):
+        return False
+    return _run(["termux-notification", "--id", WEB_NOTIFICATION_ID, "--priority", "low",
+                 "-t", "UVT web interface is off",
+                 "-c", "Start brings it back (an open page reconnects by itself). Swipe to dismiss.",
+                 "--action", start_and_open,
+                 "--button1", "Start", "--button1-action", start_command])
 
 
 def clear_web_notification():

@@ -137,7 +137,8 @@ start working immediately. Change it any time with `uvt --set default_provider=<
 | `--set KEY=VALUE` with another action | Settings are saved first, then the other action runs (for example `--set quality=best --show-settings`). |
 | `-o, --open` | Open the report when finished. |
 | `--gui [--host H] [--port N] [--no-browser]` | Start the web interface (or reopen it when it is already running). |
-| `--gui --background` / `--gui --stop` | Run it detached so the terminal can close (Android: notification with Open/Stop) / stop it. |
+| `--gui --background` / `--gui --stop` | Run it detached so the terminal can close (Android: notification with Open / Stop / Shut down) / shut it down completely. |
+| `--gui --stop --standby` | Stop a background web interface but leave a small standby listener, so the page or the notification can start it again. |
 | `--keys` | Key manager (one key at a time; optional passphrase protection). |
 | `--set KEY=VALUE`, `--show-settings` | Change or list settings. |
 | `--install [--force]` | Create the command, shortcuts and share hook. |
@@ -204,11 +205,19 @@ never sent back to the browser. Tabs:
 | **Reports** | Search titles, URLs, notes, claims and `#tags` (`"quoted phrases"` stay together; tick *Search full report text* to search everything). Filter by Pinned or Locked or tap a tag. **Select** for multi-select: **Zip** (reports only, or tick *Diagnostics bundle*), **Delete**, **Delete all**. Deleted reports go to **Trash** for 30 days (Undo, Restore, Empty). 📌 pins a report to the top; 🔒 locks it so no delete (single, multi or all) touches it. Open a report to edit its **notes** and **#tags**, re-run its link, and view or copy one section, one claim or the whole report as plain text or Markdown. |
 | **Keys** | Save, remove and **Test** each API key (Test makes one small real request). |
 | **Settings** | Defaults, search and local-model addresses, report copying, browser notification when a check finishes. |
-| **System** | **Update UVT** (check the repository, list new commits, install; the page reconnects after the automatic restart; shows last checked and last updated), model and search **holds** with countdowns (clear one or all), health check, diagnostics bundle download, stop the server. |
+| **System** | **Update UVT** (check the repository, list new commits, install; the page reconnects after the automatic restart; shows last checked and last updated), model and search **holds** with countdowns (clear one or all), health check, diagnostics bundle download, **Stop** (keeps a Start button) or **Shut down completely**, and **Rebuild / Clear offline copy**. |
 
 The session link is kept in `web_session.json` (owner-only) and in the browser, so a closed tab can be reopened at `http://127.0.0.1:8787`; if the browser lost it, tap the widget or run `uvt --gui` again: a running server is reused, not restarted. **New session link** (System) invalidates every old link.
-After the web interface stops, reloading the page shows UVT's "not running" screen (kept by the browser after the first
-visit) and the tab reconnects by itself once you tap the widget or run `uvt --gui`.
+**Stop and Start without the widget.** In background mode (the widget, `--background`), **Stop** — in the page or the
+notification — leaves a small standby listener (about 20–25 MB, no wake lock) that serves only the page, Start and Shut
+down. The page then shows **Start UVT**, which brings everything back in place, and the notification changes to
+*stopped* with **Start** and **Shut down** buttons (tapping it starts UVT and opens the page). **Shut down completely**
+ends everything; the notification then says *off* and its **Start** button (or the widget) starts it again. A tab left
+open reconnects by itself in every case. A foreground `uvt --gui` (and Windows) always shuts down fully.
+
+**Offline copy.** After the first visit the browser keeps a copy of the page (never reports or keys), so a reload while
+UVT is fully off shows UVT's "not running" screen instead of an error page. **Rebuild** and **Clear** it in System (Clear
+is also on the "not running" screen). Browsers allow this only on `127.0.0.1` / `localhost`, not on a LAN address.
 
 Notes, tags, pins and locks are stored in `.uvt-library.json` in the reports folder; deleted reports in `.uvt-trash/`.
 Update UVT needs the git checkout you installed from: running `install.sh` / `install.ps1` from your clone records it.
