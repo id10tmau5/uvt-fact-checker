@@ -50,6 +50,11 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   overloaded are tried last for 30 minutes, ones out of daily quota for 6 hours; a key without web-search quota skips
   provider search for an hour; a search backend that asked for a human check is skipped for 6 hours. `--clear-cache`
   forgets them. Summary bullets may no longer contradict a TRUE or MOSTLY TRUE verdict.
+- **Eighth to tenth device runs:** claim timestamps come from Whisper's segment times instead of the model's guess;
+  two claims that quote the same words and say mostly the same thing are merged; a verdict written in another script
+  than the claim is asked for again; a fact check must name at least half of a claim's subjects in full; Wikipedia
+  pages whose title names none of the subjects need two subject words; a skipped provider search is noted in the
+  report; backend skip notices are printed once.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.
