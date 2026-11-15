@@ -59,7 +59,7 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   the summary sections are written from the claim verdicts (the report never shows "No summary was produced" while
   verdicts exist); a fact check on a claim about three or more subjects counts when its article names them all.
 - **Twelfth device run:** when sentences naming people or organisations are still unquoted after the completeness
-  check, it runs once more; several "[C2] ... [C3] ..." points in one bullet are split.
+  check, it runs once more (shown as "Second look at part N"); several "[C2] ... [C3] ..." points in one bullet are split.
 - **Thirteenth device run:** UVT's own [m:ss] markers are removed from quotes in the report.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
