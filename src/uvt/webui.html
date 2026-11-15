@@ -4,9 +4,13 @@
    Script Name      : webui.html
    Author           : Rocky Cooper (id10tmau5)
    Version          : 2.0.0
-   Description      : The single page served by the UVT web interface: start a
-                      check, watch progress, read reports, manage settings and
-                      API keys. No external resources; works offline.
+   Description      : The single page served by the UVT web interface: a run
+                      dashboard (phase lights, timers, counts, engines, live
+                      verdicts, optional console), a report library (search,
+                      #tags, notes, pin, lock, multi-select delete/zip, trash,
+                      section viewer with copy), API keys, settings and a System
+                      tab (updates, model/search holds, doctor, diagnostics).
+                      No external resources; works offline.
    Requirements     : Any modern browser; served by webui.py
    Associated Files : webui.py (JSON API under /api/)
   ==============================================================================
@@ -14,173 +18,490 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>UVT Fact Checker</title>
 <link rel="icon" href="data:,">
 <style>
-:root{--bg:#f4f5f7;--card:#fff;--ink:#1b1f24;--muted:#5b6470;--line:#d9dde3;--accent:#0b6bcb;--accent-ink:#fff;--ok:#1a7f4b;--warn:#9a6700;--bad:#c62828;--code:#eef1f4}
-@media (prefers-color-scheme:dark){:root{--bg:#111418;--card:#1b2026;--ink:#e7eaee;--muted:#9aa4b1;--line:#2e353e;--accent:#4c9ff0;--accent-ink:#06121f;--ok:#4cc38a;--warn:#e3b341;--bad:#ff7b72;--code:#242b33}}
+:root{
+  --bg:#eef1f5;--panel:#ffffff;--panel2:#f6f8fb;--ink:#141a22;--muted:#5d6876;--faint:#8a95a3;--line:#dde2e9;
+  --accent:#2563eb;--accent2:#7c3aed;--accent-ink:#fff;--focus:#93c5fd;
+  --ok:#16a34a;--ok-soft:#dcfce7;--warn:#d97706;--warn-soft:#fef3c7;--bad:#dc2626;--bad-soft:#fee2e2;--info:#0891b2;
+  --grey:#9aa4b2;--code:#eef2f7;--shadow:0 1px 2px rgba(16,24,40,.06),0 6px 18px rgba(16,24,40,.06);
+  --r:14px;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Roboto Mono",monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0c1016;--panel:#141a22;--panel2:#1a212b;--ink:#e6ebf1;--muted:#9aa6b4;--faint:#6f7b89;--line:#26303c;
+  --accent:#5b8def;--accent2:#a78bfa;--accent-ink:#0b1220;--focus:#1e3a8a;
+  --ok:#34d399;--ok-soft:#0f2e22;--warn:#fbbf24;--warn-soft:#33270b;--bad:#f87171;--bad-soft:#3a1515;--info:#22d3ee;
+  --grey:#4b5563;--code:#1f2731;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.25);
+}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0c1016;--panel:#141a22;--panel2:#1a212b;--ink:#e6ebf1;--muted:#9aa6b4;--faint:#6f7b89;--line:#26303c;--accent:#5b8def;--accent2:#a78bfa;--accent-ink:#0b1220;--focus:#1e3a8a;--ok:#34d399;--ok-soft:#0f2e22;--warn:#fbbf24;--warn-soft:#33270b;--bad:#f87171;--bad-soft:#3a1515;--info:#22d3ee;--grey:#4b5563;--code:#1f2731;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.25)}
+:root[data-theme=light]{--bg:#eef1f5;--panel:#ffffff;--panel2:#f6f8fb;--ink:#141a22;--muted:#5d6876;--faint:#8a95a3;--line:#dde2e9;--accent:#2563eb;--accent2:#7c3aed;--accent-ink:#fff;--focus:#93c5fd;--ok:#16a34a;--ok-soft:#dcfce7;--warn:#d97706;--warn-soft:#fef3c7;--bad:#dc2626;--bad-soft:#fee2e2;--info:#0891b2;--grey:#9aa4b2;--code:#eef2f7}
 *{box-sizing:border-box}
-body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
-header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header h1{font-size:18px;margin:0;flex:1 1 auto}
-header small{color:var(--muted);font-weight:400}
-nav{display:flex;gap:4px}
-nav button{background:none;border:0;color:var(--muted);padding:8px 12px;border-radius:8px;font:inherit;cursor:pointer}
-nav button[aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
-main{max-width:860px;margin:0 auto;padding:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
-h2{font-size:17px;margin:0 0 12px}
-label{display:block;font-size:14px;color:var(--muted);margin:10px 0 4px}
-input[type=text],input[type=password],input[type=number],select{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
-.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
-button.primary,button.plain{padding:10px 16px;border-radius:8px;font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
-button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
-button:disabled{opacity:.5;cursor:not-allowed}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
-.msg{margin-top:10px;font-size:14px}
-.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
-#log{font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;max-height:50vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin-top:12px}
-#log div{white-space:pre-wrap;word-break:break-word;padding-left:11ch;text-indent:-11ch}
-#log .phase{font-weight:700;margin-top:8px;padding-left:0;text-indent:0}
-#log .t-OK,#log .t-DONE{color:var(--ok)}#log .t-WARNING{color:var(--warn)}#log .t-ERROR{color:var(--bad)}
-.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-left:6px}
-.badge.on{color:var(--ok);border-color:var(--ok)}
-table{width:100%;border-collapse:collapse}
-td{padding:8px 4px;border-top:1px solid var(--line);vertical-align:middle}
-td.grow{width:100%}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.hidden{display:none!important}
+.muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:13px}.mono{font-family:var(--mono)}
+/* header */
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;padding:10px 16px 6px;max-width:980px;margin:0 auto}
+.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;font-weight:800;font-size:12px;letter-spacing:.5px;flex:none}
+.brand h1{font-size:17px;margin:0;line-height:1.2}
+.brand .sub{font-size:12px;color:var(--muted)}
+.brand .grow{flex:1}
+.runpill{display:none;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);font-size:13px;cursor:pointer}
+.runpill.on{display:inline-flex}
+.tabs{display:flex;gap:4px;overflow-x:auto;padding:4px 12px 8px;max-width:980px;margin:0 auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:1 0 auto;border:0;background:none;padding:8px 10px;font-size:14px;border-radius:999px;color:var(--muted);font-weight:600;cursor:pointer;position:relative}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--panel)}
+.tabs .count{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:999px;background:var(--panel2);color:var(--muted);font-size:11px;line-height:18px;text-align:center}
+.tabs button[aria-selected=true] .count{background:color-mix(in srgb,var(--panel) 25%,transparent);color:var(--panel)}
+main{max-width:980px;margin:0 auto;padding:14px 12px 90px}
+/* cards & layout */
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:16px;margin-bottom:14px}
+.card h2{font-size:16px;margin:0 0 12px;display:flex;align-items:center;gap:8px}
+.card h3{font-size:14px;margin:14px 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.spread{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+label.field{display:block;font-size:13px;color:var(--muted);margin:0 0 4px;font-weight:600}
+input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);outline:none}
+input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
+textarea{resize:vertical;min-height:70px}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.check input{width:18px;height:18px;accent-color:var(--accent)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;font-weight:600;white-space:nowrap;text-decoration:none;color:var(--ink)}
+.btn:hover{border-color:color-mix(in srgb,var(--ink) 25%,var(--line))}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.danger{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,var(--line))}
+.btn.ghost{background:none;border-color:transparent}
+.btn.sm{padding:6px 10px;font-size:13px;border-radius:8px}
+.btn.icon{padding:6px 8px;min-width:34px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.on{background:color-mix(in srgb,var(--accent) 14%,var(--panel2));border-color:var(--accent);color:var(--accent)}
+.msg{font-size:14px;margin-top:8px;min-height:1px}.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--muted);white-space:nowrap}
+.chip.tag{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,var(--line));cursor:pointer}
+.chip.x button{border:0;background:none;color:inherit;cursor:pointer;padding:0 0 0 2px;font-size:14px;line-height:1}
+.chip.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.chip.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+.chip.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.chip.grey{background:var(--panel2);color:var(--muted)}
+/* verdict colours */
+.v-TRUE{--v:#16a34a}.v-MOSTLY-TRUE{--v:#65a30d}.v-MIXED,.v-MISSING-CONTEXT{--v:#d97706}.v-MISLEADING{--v:#ea580c}
+.v-MOSTLY-FALSE{--v:#e11d48}.v-FALSE{--v:#dc2626}.v-UNSUPPORTED,.v-UNVERIFIABLE{--v:#64748b}
+.verdict{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.04em;color:#fff;background:var(--v,#64748b);white-space:nowrap}
+/* dashboard */
+.hero{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+.hero .what{flex:1 1 260px;min-width:0}
+.hero .title{font-size:17px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.hero .src{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.status{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.status.running{background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent)}
+.status.complete,.status.updated{background:var(--ok-soft);color:var(--ok)}
+.status.partial{background:var(--warn-soft);color:var(--warn)}
+.status.failed{background:var(--bad-soft);color:var(--bad)}
+.status.cancelled{background:var(--panel2);color:var(--muted)}
+.clocks{display:grid;grid-template-columns:repeat(3,auto);gap:2px 18px;font-size:12px;color:var(--muted)}
+.clocks b{display:block;font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:700;line-height:1.2}
+.phases{list-style:none;margin:0;padding:0}
+.phases li{display:grid;grid-template-columns:18px 1fr auto;gap:10px;align-items:center;padding:8px 2px;border-top:1px solid var(--line)}
+.phases li:first-child{border-top:0}
+.phases .name{font-weight:600}.phases .detail{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.phases .t{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+.led{width:12px;height:12px;border-radius:50%;background:var(--grey);box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.led.running{background:var(--accent);box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 60%,transparent);animation:pulse 1.4s infinite}
+.led.done{background:var(--ok);box-shadow:0 0 8px color-mix(in srgb,var(--ok) 70%,transparent)}
+.led.warn{background:var(--warn);box-shadow:0 0 8px color-mix(in srgb,var(--warn) 60%,transparent)}
+.led.failed{background:var(--bad);box-shadow:0 0 8px color-mix(in srgb,var(--bad) 60%,transparent)}
+.led.skipped{background:transparent;border:2px dashed var(--grey);box-shadow:none}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.timer{padding:10px 12px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);margin-top:8px}
+.timer .lbl{font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.timer .nums{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .9s linear}
+.bar.wait i{background:var(--warn)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px}
+.tile{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.tile b{display:block;font-size:24px;line-height:1.1;font-variant-numeric:tabular-nums}
+.tile span{font-size:12px;color:var(--muted)}
+.vbar{display:flex;height:12px;border-radius:999px;overflow:hidden;background:var(--line);margin:12px 0 6px}
+.vbar i{display:block;background:var(--v)}
+.legend{display:flex;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--v);margin-right:5px}
+dl.kv{display:grid;grid-template-columns:minmax(110px,max-content) 1fr;gap:6px 14px;margin:0;font-size:14px}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0;overflow-wrap:anywhere}
+.clist{list-style:none;padding:0;margin:0}
+.clist li{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;padding:8px 0;border-top:1px solid var(--line)}
+.clist li:first-child{border-top:0}
+.clist .meta{grid-column:2;font-size:12px;color:var(--muted)}
+.console{font:12.5px/1.5 var(--mono);max-height:55vh;overflow:auto;background:#0b0f14;color:#d6dde6;border-radius:10px;padding:10px;margin-top:10px}
+.console div{white-space:pre-wrap;word-break:break-word;padding-left:11ch;text-indent:-11ch}
+.console .phase{font-weight:700;color:#fff;margin-top:8px;padding-left:0;text-indent:0}
+.console .t-OK,.console .t-DONE{color:#4ade80}.console .t-WARNING{color:#fbbf24}.console .t-ERROR{color:#f87171}
+details.box{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--panel2);margin-top:10px}
+details.box summary{cursor:pointer;font-weight:600}
+/* reports */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.toolbar .search{flex:1 1 220px}
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.selbar{position:sticky;top:96px;z-index:10;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--ink);color:var(--panel);margin-bottom:12px;box-shadow:var(--shadow)}
+.selbar .btn{background:color-mix(in srgb,var(--panel) 14%,transparent);border-color:transparent;color:var(--panel)}
+.selbar .btn.danger{color:#fecaca}
+.selbar .check{color:var(--panel)}
+.rlist{list-style:none;margin:0;padding:0}
+.ritem{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:start;padding:12px 4px;border-top:1px solid var(--line)}
+.ritem:first-child{border-top:0}
+.ritem .main{min-width:0;cursor:pointer}
+.ritem .rt{font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+.ritem .rm{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted);margin-top:4px}
+.ritem .note{font-size:13px;color:var(--muted);margin-top:4px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ritem .acts{display:flex;gap:2px}
+.ritem input[type=checkbox]{width:20px;height:20px;margin-top:2px;accent-color:var(--accent)}
+.ricon{font-size:16px;line-height:1}
+.empty{padding:30px 10px;text-align:center;color:var(--muted)}
+.secnav{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.secnav button{flex:none}
+.claimpick{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.claimpick button{display:flex;gap:8px;align-items:center;text-align:left;justify-content:flex-start;white-space:normal;font-weight:500}
 .report{overflow-wrap:anywhere}
-.report h1{font-size:22px}.report h2{font-size:19px;margin-top:22px;border-bottom:1px solid var(--line);padding-bottom:4px}.report h3{font-size:16px;margin-top:18px}
+.report h1{font-size:21px}.report h2{font-size:18px;margin-top:22px;border-bottom:1px solid var(--line);padding-bottom:4px;display:block}.report h3{font-size:15px;margin-top:18px;text-transform:none;letter-spacing:0;color:var(--ink)}
 .report code{background:var(--code);padding:1px 5px;border-radius:4px}
-.report blockquote{margin:8px 0;padding:6px 12px;border-left:4px solid var(--warn);background:var(--code)}
+.report blockquote{margin:8px 0;padding:6px 12px;border-left:4px solid var(--warn);background:var(--code);border-radius:0 8px 8px 0}
 .report ul,.report ol{padding-left:22px}
-.hidden{display:none}
-.muted{color:var(--muted);font-size:14px}
-.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px;margin-right:6px}
+.editor{display:grid;gap:10px}
+.tagbox{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.tagbox input{flex:1 1 120px;border:0!important;background:none!important;box-shadow:none!important;padding:4px!important}
+table.simple{width:100%;border-collapse:collapse;font-size:14px}
+table.simple td,table.simple th{padding:8px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:middle}
+table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em;border-top:0}
+.keyrow{display:grid;grid-template-columns:1fr;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.keyrow:first-of-type{border-top:0}
+.keyrow .kname{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:650}
+.keyrow .kctl{display:flex;gap:6px;flex-wrap:wrap}
+.keyrow .kctl input{flex:1 1 200px}
+@media (min-width:700px){.keyrow{grid-template-columns:220px 1fr}}
+.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:50;display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;background:var(--ink);color:var(--panel);box-shadow:var(--shadow);max-width:calc(100% - 24px);font-size:14px}
+.toast button{border:0;background:none;color:#93c5fd;font-weight:700;cursor:pointer}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}
 @keyframes s{to{transform:rotate(360deg)}}
+.banner{padding:10px 14px;border-radius:12px;margin-bottom:12px;font-size:14px;background:var(--warn-soft);color:var(--warn);font-weight:600}
+@media (max-width:520px){.clocks b{font-size:17px}.card{padding:14px}.selbar{top:92px}}
 </style>
 </head>
 <body>
-<header>
-  <h1>UVT Fact Checker <small id="ver"></small></h1>
-  <nav role="tablist">
+<div class="top">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">UVT</div>
+    <div class="grow"><h1>UVT Fact Checker</h1><div class="sub" id="ver"></div></div>
+    <span class="runpill" id="runpill" title="Show the running check"><span class="spin"></span><span id="runpilltext">Running</span></span>
+    <button class="btn icon ghost" id="theme" title="Theme: follow system / light / dark" aria-label="Change theme">🌓</button>
+  </div>
+  <nav class="tabs" role="tablist">
     <button role="tab" data-tab="check" aria-selected="true">Check</button>
-    <button role="tab" data-tab="reports" aria-selected="false">Reports</button>
+    <button role="tab" data-tab="reports" aria-selected="false">Reports<span class="count" id="repcount"></span></button>
+    <button role="tab" data-tab="keys" aria-selected="false">Keys</button>
     <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+    <button role="tab" data-tab="system" aria-selected="false">System</button>
   </nav>
-</header>
+</div>
 <main>
+  <div id="banner" class="banner hidden"></div>
   <div id="fatal" class="card hidden"></div>
 
+  <!-- ===================== CHECK ===================== -->
   <section id="tab-check">
-    <div class="card">
+    <div class="card" id="newcheck">
       <h2>Check a video</h2>
-      <label for="source">Video link or file path on this device</label>
-      <input type="text" id="source" placeholder="https://..." autocomplete="off" autocapitalize="off" spellcheck="false">
-      <label for="file">...or choose a video file to upload</label>
-      <input type="file" id="file" accept="video/*,audio/*">
+      <label class="field" for="source">Video link or a file path on this device</label>
       <div class="row">
-        <div><label for="provider">AI provider</label><select id="provider"></select></div>
-        <div><label for="research">Evidence source</label><select id="research"></select></div>
-        <div><label for="whisper">Speech model</label><select id="whisper"></select></div>
+        <input type="text" id="source" placeholder="https://..." autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 240px">
+        <button class="btn" id="paste" title="Paste from clipboard">Paste</button>
       </div>
-      <div class="actions">
-        <button class="primary" id="start">Start</button>
-        <span id="running" class="muted hidden"><span class="spin"></span>Working... you can leave this page open.</span>
+      <div class="row" style="margin-top:8px">
+        <label class="btn sm" for="file">Choose a video file…</label>
+        <input type="file" id="file" accept="video/*,audio/*" class="hidden">
+        <span id="filename" class="small muted"></span>
+      </div>
+      <div class="grid" style="margin-top:12px">
+        <div><label class="field" for="provider">AI provider</label><select id="provider"></select></div>
+        <div><label class="field" for="research">Evidence source</label><select id="research"></select></div>
+        <div><label class="field" for="whisper">Speech model</label><select id="whisper"></select></div>
+        <div><label class="field" for="maxclaims">Claims to research</label><input type="number" id="maxclaims" min="1" max="25"></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn primary" id="start">Start check</button>
+        <button class="btn" id="consoletoggle0">Show console</button>
       </div>
       <div id="checkmsg" class="msg"></div>
-      <div id="log" class="hidden" aria-live="polite"></div>
-      <div id="result" class="actions hidden"></div>
     </div>
-  </section>
 
-  <section id="tab-reports" class="hidden">
-    <div class="card" id="reportlist">
-      <h2>Saved reports</h2>
-      <p class="muted" id="outdir"></p>
-      <table id="reports"></table>
-    </div>
-    <div class="card hidden" id="viewer">
-      <div class="actions" style="margin-top:0">
-        <button class="plain" id="back">Back to list</button>
-        <button class="plain" id="download">Download .md</button>
-        <button class="plain" id="copydebunk">Copy shareable debunk</button>
+    <div id="run" class="hidden">
+      <div class="card">
+        <div class="hero">
+          <div class="what">
+            <div class="row" style="margin-bottom:6px"><span class="status" id="runstatus">Running</span><span class="small muted" id="runmsg"></span></div>
+            <div class="title" id="runtitle"></div>
+            <div class="src" id="runsource"></div>
+          </div>
+          <div class="clocks">
+            <div>Started<b id="clkstart">–</b></div>
+            <div>Elapsed<b id="clkelapsed">0:00</b></div>
+            <div>Ended<b id="clkend">–</b></div>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn danger" id="cancel">Cancel</button>
+          <button class="btn" id="consoletoggle">Show console</button>
+          <button class="btn primary hidden" id="openreport">Open report</button>
+          <button class="btn hidden" id="newrun">New check</button>
+        </div>
+        <div id="timers"></div>
+        <div id="consolebox" class="hidden"><div class="console" id="console" aria-live="polite"></div></div>
       </div>
-      <div class="report" id="reportbody"></div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
+        <div class="card"><h2>Phases</h2><ul class="phases" id="phases"></ul></div>
+        <div>
+          <div class="card"><h2>Counts</h2><div class="tiles" id="tiles"></div><div id="vbar"></div></div>
+          <div class="card"><h2>Engines</h2><dl class="kv" id="engines"></dl></div>
+        </div>
+      </div>
+      <div class="card"><h2>Claims <span class="chip" id="claimcount">0</span></h2><ul class="clist" id="claims"><li class="muted">Claims appear here as each one is researched.</li></ul>
+        <details class="box hidden" id="warnbox"><summary>Warnings <span class="chip warn" id="warncount"></span></summary><ul id="warnings" class="small"></ul></details>
+      </div>
     </div>
   </section>
 
+  <!-- ===================== REPORTS ===================== -->
+  <section id="tab-reports" class="hidden">
+    <div id="libview">
+      <div class="card">
+        <div class="toolbar">
+          <input type="search" class="search" id="q" placeholder='Search titles, notes, #tags, claims… ("exact phrase")' autocomplete="off">
+          <button class="btn" id="selectmode">Select</button>
+          <button class="btn" id="trashbtn">Trash</button>
+        </div>
+        <div class="filters">
+          <button class="chip" data-filter="all">All</button>
+          <button class="chip" data-filter="pinned">📌 Pinned</button>
+          <button class="chip" data-filter="locked">🔒 Locked</button>
+          <label class="check small" style="margin-left:auto"><input type="checkbox" id="fulltext"> Search full report text</label>
+        </div>
+        <div class="filters" id="tagfilters"></div>
+      </div>
+      <div class="selbar hidden" id="selbar">
+        <label class="check"><input type="checkbox" id="selall"> <span id="selcount">0 selected</span></label>
+        <span style="flex:1"></span>
+        <label class="check small"><input type="checkbox" id="zipdiag"> Diagnostics bundle</label>
+        <button class="btn sm" id="zipsel">Zip</button>
+        <button class="btn sm danger" id="delsel">Delete</button>
+        <button class="btn sm danger" id="delall">Delete all</button>
+        <button class="btn sm" id="selclose">Done</button>
+      </div>
+      <div class="card"><p class="small muted" id="outdir" style="margin-top:0"></p><ul class="rlist" id="rlist"></ul></div>
+    </div>
+
+    <div id="trashview" class="hidden">
+      <div class="card">
+        <div class="spread"><h2 style="margin:0">Trash</h2><div class="row"><button class="btn sm" id="trashback">Back</button><button class="btn sm danger" id="trashempty">Empty trash</button></div></div>
+        <p class="small muted">Deleted reports stay here for 30 days, then they are removed for good.</p>
+        <ul class="rlist" id="trashlist"></ul>
+      </div>
+    </div>
+
+    <div id="viewer" class="hidden">
+      <div class="card">
+        <div class="spread">
+          <button class="btn sm" id="back">← Reports</button>
+          <div class="row">
+            <button class="btn sm icon" id="vpin" title="Pin">📌</button>
+            <button class="btn sm icon" id="vlock" title="Lock">🔒</button>
+            <button class="btn sm" id="vrerun">Re-run</button>
+            <button class="btn sm" id="vzip">Zip</button>
+            <button class="btn sm" id="vdownload">Download .md</button>
+            <button class="btn sm danger" id="vdelete">Delete</button>
+          </div>
+        </div>
+        <div class="title" id="vtitle" style="font-size:18px;font-weight:700;margin-top:12px;overflow-wrap:anywhere"></div>
+        <div class="row small muted" id="vmeta" style="margin-top:4px"></div>
+      </div>
+      <div class="card editor">
+        <div><label class="field" for="vnotes">Notes</label><textarea id="vnotes" maxlength="4000" placeholder="Why you ran it, who it was for, follow-ups…"></textarea></div>
+        <div><label class="field" for="vtaginput">Tags</label><div class="tagbox" id="vtags"><input type="text" id="vtaginput" placeholder="#add-tag" autocomplete="off" autocapitalize="off"></div></div>
+        <div class="row"><button class="btn primary sm" id="vsave">Save notes &amp; tags</button><span id="vsavemsg" class="msg small" style="margin:0"></span></div>
+      </div>
+      <div class="card">
+        <div class="secnav" id="secnav"></div>
+        <div class="claimpick hidden" id="claimpick"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="btn sm" id="copytext">Copy text</button>
+          <button class="btn sm" id="copymd">Copy Markdown</button>
+          <span class="small muted" id="secinfo"></span>
+        </div>
+        <div class="report" id="reportbody"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== KEYS ===================== -->
+  <section id="tab-keys" class="hidden">
+    <div class="card">
+      <h2>API keys</h2>
+      <p class="small muted" style="margin-top:0">Stored encrypted on this device and never shown again. <b>Test</b> makes one small real request with the saved key.</p>
+      <div id="keys"></div>
+      <div id="keymsg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- ===================== SETTINGS ===================== -->
   <section id="tab-settings" class="hidden">
     <div class="card">
       <h2>Defaults</h2>
-      <div class="row">
-        <div><label for="s-default_provider">Default provider</label><select id="s-default_provider"></select></div>
-        <div><label for="s-quality">Model quality</label><select id="s-quality"></select></div>
-        <div><label for="s-whisper_model">Speech model</label><select id="s-whisper_model"></select></div>
-        <div><label for="s-research_mode">Evidence source</label><select id="s-research_mode"></select></div>
-        <div><label for="s-max_claims">Claims to research (1-25)</label><input type="number" id="s-max_claims" min="1" max="25"></div>
-        <div><label for="s-language">Spoken language (blank = detect)</label><input type="text" id="s-language" placeholder="en"></div>
+      <div class="grid">
+        <div><label class="field" for="s-default_provider">Default provider</label><select id="s-default_provider"></select></div>
+        <div><label class="field" for="s-quality">Model quality</label><select id="s-quality"></select></div>
+        <div><label class="field" for="s-whisper_model">Speech model</label><select id="s-whisper_model"></select></div>
+        <div><label class="field" for="s-research_mode">Evidence source</label><select id="s-research_mode"></select></div>
+        <div><label class="field" for="s-max_claims">Claims to research (1-25)</label><input type="number" id="s-max_claims" min="1" max="25"></div>
+        <div><label class="field" for="s-language">Spoken language (blank = detect)</label><input type="text" id="s-language" placeholder="en"></div>
       </div>
-      <label for="s-searxng_url">SearXNG address (blank = not used)</label>
-      <input type="text" id="s-searxng_url" placeholder="https://search.example.lan">
-      <div class="row">
-        <div><label for="s-local_base_url">Local model server (OpenAI-compatible)</label><input type="text" id="s-local_base_url"></div>
-        <div><label for="s-models.local">Local model name (blank = first listed)</label><input type="text" id="s-models.local"></div>
+      <h3>Search &amp; models</h3>
+      <div class="grid">
+        <div><label class="field" for="s-searxng_url">SearXNG address (blank = not used)</label><input type="text" id="s-searxng_url" placeholder="https://search.example.lan"></div>
+        <div><label class="field" for="s-local_base_url">Local model server (OpenAI-compatible)</label><input type="text" id="s-local_base_url"></div>
+        <div><label class="field" for="s-models.local">Local model name (blank = first listed)</label><input type="text" id="s-models.local"></div>
       </div>
-      <label for="s-export_dir">Copy reports to (auto, blank = off, or a folder)</label>
-      <input type="text" id="s-export_dir">
-      <label><input type="checkbox" id="s-fetch_pages"> Read the top result pages, not only search snippets</label>
-      <div class="actions"><button class="primary" id="savesettings">Save settings</button></div>
+      <h3>Reports</h3>
+      <div><label class="field" for="s-export_dir">Copy reports to (auto, blank = off, or a folder)</label><input type="text" id="s-export_dir"></div>
+      <div style="margin-top:10px"><label class="check"><input type="checkbox" id="s-fetch_pages"> Read the top result pages, not only search snippets</label></div>
+      <h3>This browser</h3>
+      <label class="check"><input type="checkbox" id="notifyopt"> Notify me in this browser when a check finishes</label>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="savesettings">Save settings</button></div>
       <div id="setmsg" class="msg"></div>
     </div>
+  </section>
+
+  <!-- ===================== SYSTEM ===================== -->
+  <section id="tab-system" class="hidden">
     <div class="card">
-      <h2>API keys</h2>
-      <p class="muted">Keys are stored encrypted on this device and are never shown again. Leave the box empty and press Save to remove a key.</p>
-      <table id="keys"></table>
-      <div id="keymsg" class="msg"></div>
+      <h2>Update UVT</h2>
+      <dl class="kv" id="updinfo"></dl>
+      <div id="updcommits" class="small" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="updcheck">Check for updates</button>
+        <button class="btn primary" id="updapply" disabled>Install update</button>
+      </div>
+      <div id="updmsg" class="msg"></div>
+      <div id="updlogbox" class="hidden"><div class="console" id="updlog"></div></div>
+    </div>
+    <div class="card">
+      <div class="spread"><h2 style="margin:0">Model &amp; search holds</h2><button class="btn sm danger" id="holdsclear">Clear all</button></div>
+      <p class="small muted">Things that failed recently are held back so runs do not wait on them again. Clear one to try it first on the next run (for example right after enabling billing).</p>
+      <div id="holds"></div>
+    </div>
+    <div class="card">
+      <div class="spread"><h2 style="margin:0">Health check</h2><button class="btn sm" id="doctorrun">Run again</button></div>
+      <div id="doctor" style="margin-top:8px"></div>
+    </div>
+    <div class="card">
+      <h2>Diagnostics</h2>
+      <p class="small muted" style="margin-top:0">A zip with the end of uvt.log, health check, holds and settings. API keys are never included.</p>
+      <button class="btn" id="diagzip">Download diagnostics bundle</button>
     </div>
     <div class="card">
       <h2>Server</h2>
-      <div class="actions" style="margin-top:0"><button class="plain" id="stop">Stop the web interface</button></div>
+      <p class="small muted" style="margin-top:0" id="serverinfo"></p>
+      <button class="btn danger" id="stop">Stop the web interface</button>
     </div>
   </section>
 </main>
+<div class="toast hidden" id="toast"><span id="toasttext"></span><button id="toastact" class="hidden"></button></div>
+
 <script nonce="__UVT_NONCE__">
 "use strict";
 (function () {
+  // ---------------------------------------------------------------- session & helpers
   var token = "";
-  var m = location.hash.match(/t=([\w-]+)/);
+  var tm = location.hash.match(/t=([\w-]+)/);
   try {
-    if (m) { token = m[1]; sessionStorage.setItem("uvt-token", token); history.replaceState(null, "", location.pathname); }
+    if (tm) { token = tm[1]; sessionStorage.setItem("uvt-token", token); history.replaceState(null, "", location.pathname); }
     else { token = sessionStorage.getItem("uvt-token") || ""; }
-  } catch (e) { if (m) { token = m[1]; } }
-
+  } catch (e) { if (tm) { token = tm[1]; } }
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem("uvt-" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem("uvt-" + k, JSON.stringify(v)); } catch (e) {} }
+  };
   var $ = function (id) { return document.getElementById(id); };
-  var state = null, logNext = 0, pollTimer = null, currentJob = 0, currentReport = null;
+  var state = null, clockSkew = 0;
 
   function api(path, method, body, raw) {
     var opts = { method: method || "GET", headers: { "X-UVT-Token": token } };
     if (raw) { opts.body = raw.body; opts.headers["X-Filename"] = encodeURIComponent(raw.name); }
     else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
     return fetch(path, opts).then(function (r) {
+      if (raw && raw.blob && r.ok) { return r.blob().then(function (b) { return { blob: b, name: (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] }; }); }
       return r.json().catch(function () { return {}; }).then(function (data) {
         if (!r.ok) { throw new Error(data.error || ("Request failed (" + r.status + ")")); }
         return data;
       });
     });
   }
-  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function setMsg(el, text, kind) { el.textContent = text || ""; el.className = "msg " + (kind || ""); }
+  function download(path, body) {
+    return api(path, "POST", undefined, { body: JSON.stringify(body), name: "", blob: true }).then(function (r) {
+      if (!r.blob) { throw new Error("Download failed."); }
+      saveBlob(r.blob, r.name || "uvt.zip");
+    });
+  }
+  function saveBlob(blob, name) {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+  }
+  function esc(s) { return String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text !== undefined) { e.textContent = text; } return e; }
+  function setMsg(e, text, kind) { e.textContent = text || ""; e.className = "msg " + (kind || ""); }
   function fill(select, options, value) {
     select.innerHTML = "";
-    options.forEach(function (o) { var e = document.createElement("option"); e.value = o[0]; e.textContent = o[1]; select.appendChild(e); });
+    options.forEach(function (o) { var e = el("option"); e.value = o[0]; e.textContent = o[1]; select.appendChild(e); });
     if (value !== undefined && value !== null) { select.value = value; }
   }
+  function dur(sec) {
+    sec = Math.max(0, Math.round(sec || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return (h ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (s < 10 ? "0" : "") + s;
+  }
+  function clock(ts) { return ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–"; }
+  function when(ts) { return ts ? new Date(ts * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "never"; }
+  function now() { return Date.now() / 1000 + clockSkew; }
+  function vclass(v) { return "v-" + String(v || "").toUpperCase().replace(/\s+/g, "-"); }
+  function verdictChip(v) { var s = el("span", "verdict " + vclass(v), v || "?"); return s; }
+  var toastTimer = null;
+  function toast(text, actLabel, act, ms) {
+    $("toasttext").textContent = text; var b = $("toastact");
+    b.classList.toggle("hidden", !act); b.textContent = actLabel || ""; b.onclick = function () { hideToast(); act(); };
+    $("toast").classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, ms || 5000);
+  }
+  function hideToast() { $("toast").classList.add("hidden"); }
+  function copy(text, button) {
+    var done = function () { if (button) { var o = button.textContent; button.textContent = "Copied ✓"; setTimeout(function () { button.textContent = o; }, 1400); } else { toast("Copied."); } };
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, function () { window.prompt("Copy the text below:", text); }); }
+    else { window.prompt("Copy the text below:", text); }
+  }
 
-  // --- minimal, safe Markdown renderer: everything is escaped first -----------------
+  // ---------------------------------------------------------------- theme
+  var themes = ["system", "light", "dark"], theme = store.get("theme", "system");
+  function applyTheme() { if (theme === "system") { document.documentElement.removeAttribute("data-theme"); } else { document.documentElement.setAttribute("data-theme", theme); } $("theme").title = "Theme: " + theme; }
+  $("theme").addEventListener("click", function () { theme = themes[(themes.indexOf(theme) + 1) % 3]; store.set("theme", theme); applyTheme(); toast("Theme: " + theme); });
+  applyTheme();
+
+  // ---------------------------------------------------------------- safe Markdown (everything escaped first)
   function fmt(s) {
-    // Plain text only: escape, then apply bold/italic. Never sees or emits links.
     s = esc(s);
     s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
     s = s.replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
@@ -191,8 +512,6 @@ a{color:var(--accent)}
     return '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + html + "</a>";
   }
   function inline(s) {
-    // One pass over the RAW text: each token is emitted once and never re-scanned,
-    // so a URL can never be rewritten into markup inside another tag.
     var re = /`([^`]+)`|\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]]+)/g, out = "", last = 0, m, a;
     while ((m = re.exec(s)) !== null) {
       out += fmt(s.slice(last, m.index));
@@ -204,10 +523,10 @@ a{color:var(--accent)}
     return out + fmt(s.slice(last));
   }
   function render(md) {
-    var out = [], lines = md.split("\n"), list = [], para = [];
+    var out = [], list = [], para = [];
     function closeLists(depth) { while (list.length > depth) { out.push("</" + list.pop() + ">"); } }
     function flush() { if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } }
-    lines.forEach(function (line) {
+    md.split("\n").forEach(function (line) {
       var h = line.match(/^(#{1,4})\s+(.*)$/), li = line.match(/^(\s*)(-|\d+\.)\s+(.*)$/);
       if (h) { flush(); closeLists(0); out.push("<h" + h[1].length + ">" + inline(h[2]) + "</h" + h[1].length + ">"); }
       else if (/^---+\s*$/.test(line)) { flush(); closeLists(0); out.push("<hr>"); }
@@ -226,162 +545,534 @@ a{color:var(--accent)}
     return out.join("\n");
   }
 
-  // --- tabs ---------------------------------------------------------------------------
+  // ---------------------------------------------------------------- tabs
+  var TABS = ["check", "reports", "keys", "settings", "system"], currentTab = "check";
   function showTab(name) {
-    ["check", "reports", "settings"].forEach(function (t) {
+    currentTab = name;
+    TABS.forEach(function (t) {
       $("tab-" + t).classList.toggle("hidden", t !== name);
-      document.querySelector('nav button[data-tab="' + t + '"]').setAttribute("aria-selected", t === name ? "true" : "false");
+      document.querySelector('.tabs button[data-tab="' + t + '"]').setAttribute("aria-selected", t === name ? "true" : "false");
     });
-    if (name === "reports") { loadReports(); }
+    if (name === "reports") { showLibrary(); }
+    if (name === "system") { loadSystem(); }
+    updateRunPill();
+    window.scrollTo(0, 0);
   }
-  document.querySelectorAll("nav button").forEach(function (b) { b.addEventListener("click", function () { showTab(b.dataset.tab); }); });
+  document.querySelectorAll(".tabs button").forEach(function (b) { b.addEventListener("click", function () { showTab(b.dataset.tab); }); });
+  $("runpill").addEventListener("click", function () { showTab("check"); });
 
-  // --- state --------------------------------------------------------------------------
+  // ---------------------------------------------------------------- state / settings / keys
+  function providerOptions() {
+    var provs = state.providers.map(function (p) { return [p.id, p.label + (p.needs_key && !p.has_key ? " (no key)" : "") + (p.web_search ? " · web search" : "")]; });
+    provs.push(["none", "Skip fact-check (transcript only)"]);
+    return provs;
+  }
   function loadState() {
     return api("/api/state").then(function (s) {
       state = s;
-      $("ver").textContent = "v" + s.version + " - " + s.platform;
+      $("ver").textContent = "v" + s.version + " · " + s.platform;
       $("outdir").textContent = "Stored in " + s.output_dir;
-      var provs = s.providers.map(function (p) {
-        return [p.id, p.label + (p.needs_key && !p.has_key ? " (no key saved)" : "") + (p.web_search ? " - web search" : "")];
-      });
-      provs.push(["none", "Skip fact-check (transcript only)"]);
-      fill($("provider"), provs, s.settings.default_provider || "none");
+      $("serverinfo").textContent = "Version " + s.version + " on " + s.platform + ". Stopping ends this page; start it again with 'uvt --gui' or the UVT_Web_UI widget.";
+      var provs = providerOptions(), pick = function (list) { return list.map(function (v) { return [v, v]; }); };
+      fill($("provider"), provs, $("provider").value || s.settings.default_provider || "none");
       fill($("s-default_provider"), [["", "Ask every time"]].concat(provs), s.settings.default_provider || "");
-      var pick = function (list) { return list.map(function (v) { return [v, v]; }); };
-      fill($("research"), pick(s.choices.research_mode), s.settings.research_mode);
-      fill($("whisper"), pick(s.choices.whisper_model), s.settings.whisper_model);
+      fill($("research"), pick(s.choices.research_mode), $("research").value || s.settings.research_mode);
+      fill($("whisper"), pick(s.choices.whisper_model), $("whisper").value || s.settings.whisper_model);
+      if (!$("maxclaims").value) { $("maxclaims").value = s.settings.max_claims; }
       fill($("s-quality"), pick(s.choices.quality), s.settings.quality);
       fill($("s-whisper_model"), pick(s.choices.whisper_model), s.settings.whisper_model);
       fill($("s-research_mode"), pick(s.choices.research_mode), s.settings.research_mode);
-      ["max_claims", "language", "searxng_url", "local_base_url", "models.local", "export_dir"].forEach(function (k) { $("s-" + k).value = s.settings[k] === undefined ? "" : s.settings[k]; });
+      ["max_claims", "language", "searxng_url", "local_base_url", "models.local", "export_dir"].forEach(function (k) { $("s-" + k).value = s.settings[k] === undefined || s.settings[k] === null ? "" : s.settings[k]; });
       $("s-fetch_pages").checked = !!s.settings.fetch_pages;
+      $("notifyopt").checked = store.get("notify", false);
       renderKeys();
     });
   }
   function renderKeys() {
-    var rows = state.providers.filter(function (p) { return p.needs_key; }).concat(state.services), table = $("keys"), typed = {};
-    // A refresh must not wipe a key the user is in the middle of typing.
-    table.querySelectorAll("tr").forEach(function (tr) { var box = tr.querySelector("input"); if (box && box.value) { typed[tr.dataset.key] = box.value; } });
-    table.innerHTML = "";
+    var rows = state.providers.filter(function (p) { return p.needs_key; }).map(function (p) { return { id: p.id, label: p.label, has_key: p.has_key, kind: "AI provider" }; })
+      .concat(state.services.map(function (s) { return { id: s.id, label: s.label, has_key: s.has_key, kind: "Search / fact check" }; }));
+    var box = $("keys"), typed = {};
+    box.querySelectorAll(".keyrow").forEach(function (r) { var i = r.querySelector("input"); if (i && i.value) { typed[r.dataset.key] = i.value; } });
+    box.innerHTML = "";
     if (state.keys_locked) { setMsg($("keymsg"), "The key store is locked or unreadable. Fix it with 'uvt --keys' in a terminal.", "bad"); }
     rows.forEach(function (k) {
-      var tr = document.createElement("tr");
-      tr.dataset.key = k.id;
-      tr.innerHTML = "<td>" + esc(k.label) + '<span class="badge ' + (k.has_key ? "on" : "") + '">' + (k.has_key ? "saved" : "none") + "</span></td>" +
-        '<td class="grow"><input type="password" autocomplete="off" placeholder="paste new key"></td><td><button class="plain">Save</button></td>';
-      if (typed[k.id]) { tr.querySelector("input").value = typed[k.id]; }
-      tr.querySelector("button").addEventListener("click", function () {
-        var value = tr.querySelector("input").value;
-        if (!value && !confirm("Remove the saved key for " + k.label + "?")) { return; }
-        api("/api/keys", "POST", { name: k.id, value: value }).then(function () { tr.querySelector("input").value = ""; setMsg($("keymsg"), "Saved.", "ok"); return loadState(); })
-          .catch(function (e) { setMsg($("keymsg"), e.message, "bad"); });
+      var r = el("div", "keyrow"); r.dataset.key = k.id;
+      r.innerHTML = '<div><div class="kname"></div><div class="small muted"></div></div>' +
+        '<div><div class="kctl"><input type="password" autocomplete="off" placeholder="Paste a new key"><button class="btn sm primary">Save</button>' +
+        '<button class="btn sm" data-a="test">Test</button><button class="btn sm danger" data-a="rm">Remove</button></div><div class="msg small"></div></div>';
+      var name = r.querySelector(".kname"); name.textContent = k.label + " ";
+      name.appendChild(el("span", "chip " + (k.has_key ? "ok" : "grey"), k.has_key ? "saved" : "none"));
+      r.querySelector(".small.muted").textContent = k.kind;
+      var input = r.querySelector("input"), msg = r.querySelector(".msg");
+      if (typed[k.id]) { input.value = typed[k.id]; }
+      r.querySelector('[data-a="test"]').disabled = !k.has_key;
+      r.querySelector('[data-a="rm"]').disabled = !k.has_key;
+      r.querySelector(".btn.primary").addEventListener("click", function () {
+        if (!input.value.trim()) { setMsg(msg, "Paste a key first.", "bad"); return; }
+        api("/api/keys", "POST", { name: k.id, value: input.value.trim() }).then(function () { input.value = ""; toast(k.label + " key saved."); return loadState(); })
+          .catch(function (e) { setMsg(msg, e.message, "bad"); });
       });
-      table.appendChild(tr);
+      r.querySelector('[data-a="rm"]').addEventListener("click", function () {
+        if (!confirm("Remove the saved key for " + k.label + "?")) { return; }
+        api("/api/keys", "POST", { name: k.id, value: "" }).then(function () { toast(k.label + " key removed."); return loadState(); }).catch(function (e) { setMsg(msg, e.message, "bad"); });
+      });
+      r.querySelector('[data-a="test"]').addEventListener("click", function (ev) {
+        var b = ev.currentTarget; b.disabled = true; setMsg(msg, "Testing…", "");
+        api("/api/keys/test", "POST", { name: k.id }).then(function (res) { setMsg(msg, res.message, res.ok ? "ok" : "bad"); })
+          .catch(function (e) { setMsg(msg, e.message, "bad"); }).then(function () { b.disabled = false; });
+      });
+      box.appendChild(r);
     });
   }
-
-  // --- jobs ---------------------------------------------------------------------------
-  function appendLog(entries) {
-    var box = $("log");
-    entries.forEach(function (e) {
-      var div = document.createElement("div");
-      if (e[0] === "PHASE") { div.className = "phase"; div.textContent = "--- " + e[1] + " ---"; }
-      else { div.className = "t-" + e[0]; div.textContent = ("[" + e[0] + "]          ").slice(0, 11) + e[1]; }
-      box.appendChild(div);
-    });
-    if (entries.length) { box.scrollTop = box.scrollHeight; }
-  }
-  function setRunning(on) { $("start").disabled = on; $("running").classList.toggle("hidden", !on); }
-  function poll() {
-    api("/api/job?since=" + logNext).then(function (j) {
-      if (j.id !== currentJob) { currentJob = j.id; logNext = 0; $("log").innerHTML = ""; return poll(); }
-      if (j.id && (j.log.length || j.status !== "idle")) { $("log").classList.remove("hidden"); }
-      appendLog(j.log); logNext = j.next;
-      if (j.status === "running") { setRunning(true); pollTimer = setTimeout(poll, 1000); return; }
-      setRunning(false);
-      if (j.result) {
-        var good = j.result.exit_code === 0;
-        setMsg($("checkmsg"), j.result.message, good ? "ok" : "bad");
-        var box = $("result"); box.innerHTML = ""; box.classList.remove("hidden");
-        if (j.result.report) {
-          var b = document.createElement("button"); b.className = "primary"; b.textContent = "Open report";
-          b.addEventListener("click", function () { showTab("reports"); openReport(j.result.report); });
-          box.appendChild(b);
-        }
-      }
-    }).catch(function (e) { setRunning(false); setMsg($("checkmsg"), e.message, "bad"); });
-  }
-  $("start").addEventListener("click", function () {
-    var file = $("file").files[0], source = $("source").value.trim();
-    if (!file && !source) { setMsg($("checkmsg"), "Enter a video link or choose a file.", "bad"); return; }
-    setMsg($("checkmsg"), file ? "Uploading the file..." : "", ""); $("result").classList.add("hidden"); setRunning(true);
-    var ready = file ? api("/api/upload", "POST", undefined, { body: file, name: file.name }).then(function (r) { return r.path; }) : Promise.resolve(source);
-    ready.then(function (src) {
-      return api("/api/jobs", "POST", { source: src, provider: $("provider").value, research_mode: $("research").value, whisper_model: $("whisper").value });
-    }).then(function (r) {
-      setMsg($("checkmsg"), "", ""); currentJob = r.job; logNext = 0; $("log").innerHTML = ""; $("log").classList.remove("hidden"); $("file").value = ""; poll();
-    }).catch(function (e) { setRunning(false); setMsg($("checkmsg"), e.message, "bad"); });
-  });
-
-  // --- reports ------------------------------------------------------------------------
-  function loadReports() {
-    $("viewer").classList.add("hidden"); $("reportlist").classList.remove("hidden");
-    api("/api/reports").then(function (r) {
-      var table = $("reports"); table.innerHTML = "";
-      if (!r.reports.length) { table.innerHTML = '<tr><td class="muted">No reports yet.</td></tr>'; return; }
-      r.reports.forEach(function (rep) {
-        var tr = document.createElement("tr");
-        tr.innerHTML = '<td class="grow"><a href="#"></a><div class="muted"></div></td><td><button class="plain">Delete</button></td>';
-        tr.querySelector("a").textContent = rep.name;
-        tr.querySelector(".muted").textContent = new Date(rep.modified * 1000).toLocaleString() + " - " + Math.max(1, Math.round(rep.size / 1024)) + " KB";
-        tr.querySelector("a").addEventListener("click", function (ev) { ev.preventDefault(); openReport(rep.name); });
-        tr.querySelector("button").addEventListener("click", function () {
-          if (confirm("Delete " + rep.name + "?")) { api("/api/report/delete", "POST", { name: rep.name }).then(loadReports); }
-        });
-        table.appendChild(tr);
-      });
-    }).catch(function (e) { $("reports").innerHTML = '<tr><td class="msg bad">' + esc(e.message) + "</td></tr>"; });
-  }
-  function openReport(name) {
-    api("/api/report?name=" + encodeURIComponent(name)).then(function (r) {
-      currentReport = r;
-      $("reportbody").innerHTML = render(r.markdown);
-      $("reportlist").classList.add("hidden"); $("viewer").classList.remove("hidden"); window.scrollTo(0, 0);
-    }).catch(function (e) { alert(e.message); });
-  }
-  $("back").addEventListener("click", loadReports);
-  $("download").addEventListener("click", function () {
-    if (!currentReport) { return; }
-    var a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([currentReport.markdown], { type: "text/markdown" }));
-    a.download = currentReport.name; document.body.appendChild(a); a.click(); a.remove();
-  });
-  $("copydebunk").addEventListener("click", function () {
-    if (!currentReport) { return; }
-    var part = currentReport.markdown.split(/^## 1\. Shareable Debunk\s*$/m)[1];
-    var text = part ? part.split(/^## /m)[0].trim().replace(/\*\*/g, "") : "";
-    if (!text) { alert("This report has no shareable debunk section."); return; }
-    (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () { $("copydebunk").textContent = "Copied"; setTimeout(function () { $("copydebunk").textContent = "Copy shareable debunk"; }, 1500); })
-      .catch(function () { window.prompt("Copy the text below:", text); });
-  });
-
-  // --- settings -----------------------------------------------------------------------
   $("savesettings").addEventListener("click", function () {
     var body = { fetch_pages: $("s-fetch_pages").checked };
     ["default_provider", "quality", "whisper_model", "research_mode", "max_claims", "language", "searxng_url", "local_base_url", "models.local", "export_dir"].forEach(function (k) { body[k] = $("s-" + k).value; });
+    var wantNotify = $("notifyopt").checked;
+    store.set("notify", wantNotify);
+    if (wantNotify && window.Notification && Notification.permission === "default") { Notification.requestPermission(); }
     api("/api/settings", "POST", body).then(function () { setMsg($("setmsg"), "Settings saved.", "ok"); return loadState(); })
       .catch(function (e) { setMsg($("setmsg"), e.message, "bad"); });
   });
-  $("stop").addEventListener("click", function () {
-    if (!confirm("Stop the web interface?")) { return; }
-    api("/api/shutdown", "POST", {}).then(function () { document.querySelector("main").innerHTML = '<div class="card">The web interface has stopped. You can close this tab.</div>'; });
+
+  // ---------------------------------------------------------------- check form
+  $("paste").addEventListener("click", function () {
+    if (navigator.clipboard && navigator.clipboard.readText) { navigator.clipboard.readText().then(function (t) { $("source").value = (t || "").trim(); }, function () { $("source").focus(); toast("Long-press the box and choose Paste."); }); }
+    else { $("source").focus(); toast("Long-press the box and choose Paste."); }
+  });
+  $("file").addEventListener("change", function () { var f = $("file").files[0]; $("filename").textContent = f ? f.name + " (" + Math.round(f.size / 1048576) + " MB)" : ""; });
+  $("start").addEventListener("click", function () {
+    var file = $("file").files[0], source = $("source").value.trim();
+    if (!file && !source) { setMsg($("checkmsg"), "Enter a video link or choose a file.", "bad"); return; }
+    setMsg($("checkmsg"), file ? "Uploading the file…" : "Starting…", ""); $("start").disabled = true;
+    var ready = file ? api("/api/upload", "POST", undefined, { body: file, name: file.name }).then(function (r) { return r.path; }) : Promise.resolve(source);
+    ready.then(function (src) {
+      return api("/api/jobs", "POST", { source: src, provider: $("provider").value, research_mode: $("research").value, whisper_model: $("whisper").value, max_claims: $("maxclaims").value });
+    }).then(function () {
+      setMsg($("checkmsg"), "", ""); $("file").value = ""; $("filename").textContent = ""; logNext = 0; $("console").innerHTML = ""; notified = false; poll();
+    }).catch(function (e) { setMsg($("checkmsg"), e.message, "bad"); }).then(function () { $("start").disabled = false; });
   });
 
-  // --- start --------------------------------------------------------------------------
-  loadState().then(poll).catch(function (e) {
+  // ---------------------------------------------------------------- job polling & dashboard
+  var logNext = 0, jobId = 0, pollTimer = null, job = null, notified = true, consoleOn = store.get("console", false);
+  function setConsole(on) {
+    consoleOn = on; store.set("console", on);
+    $("consolebox").classList.toggle("hidden", !on);
+    ["consoletoggle", "consoletoggle0"].forEach(function (id) { $(id).textContent = on ? "Hide console" : "Show console"; $(id).classList.toggle("on", on); });
+    if (on) { $("run").classList.remove("hidden"); var c = $("console"); c.scrollTop = c.scrollHeight; }
+  }
+  $("consoletoggle").addEventListener("click", function () { setConsole(!consoleOn); });
+  $("consoletoggle0").addEventListener("click", function () { setConsole(!consoleOn); });
+  function appendLog(target, entries) {
+    var box = $(target), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    entries.forEach(function (e) {
+      var d = el("div");
+      if (e[0] === "PHASE") { d.className = "phase"; d.textContent = "--- " + e[1] + " ---"; }
+      else { d.className = "t-" + e[0]; d.textContent = ("[" + e[0] + "]           ").slice(0, 11) + e[1]; }
+      box.appendChild(d);
+    });
+    if (entries.length && atEnd) { box.scrollTop = box.scrollHeight; }
+  }
+  function poll() {
+    clearTimeout(pollTimer);
+    api("/api/job?since=" + logNext).then(function (j) {
+      clockSkew = j.now - Date.now() / 1000;
+      $("banner").classList.toggle("hidden", !j.restarting);
+      if (j.restarting) { $("banner").textContent = "UVT was updated and is restarting… this page reconnects by itself."; }
+      if (j.id !== jobId) { jobId = j.id; logNext = 0; $("console").innerHTML = ""; $("updlog").innerHTML = ""; return poll(); }
+      job = j;
+      appendLog(j.kind === "update" ? "updlog" : "console", j.log); logNext = j.next;
+      if (j.kind === "update") { renderUpdateJob(j); } else { renderRun(j); }
+      updateRunPill();
+      if (j.status === "running" || j.restarting) { pollTimer = setTimeout(poll, 1000); }
+      else if (j.status === "done" && !notified) { finished(j); }
+    }).catch(function () {
+      // The server may be restarting after an update: keep trying quietly.
+      if (job && (job.restarting || (job.kind === "update" && job.result && job.result.status === "updated"))) {
+        $("banner").classList.remove("hidden"); $("banner").textContent = "Reconnecting to the restarted web interface…";
+        pollTimer = setTimeout(function () { loadState().then(function () { $("banner").textContent = "Updated to v" + state.version + "."; setTimeout(function () { $("banner").classList.add("hidden"); }, 4000); loadSystem(); poll(); }, function () { poll(); }); }, 2000);
+      }
+    });
+  }
+  function finished(j) {
+    notified = true;
+    if (j.kind !== "check" || !j.result) { return; }
+    if (store.get("notify", false) && window.Notification && Notification.permission === "granted" && document.hidden) {
+      try { new Notification("UVT: " + (j.result.status || "done"), { body: j.result.message || "" }); } catch (e) {}
+    }
+    refreshReportCount();
+  }
+  function updateRunPill() {
+    var on = job && job.status === "running" && job.kind === "check" && currentTab !== "check";
+    $("runpill").classList.toggle("on", !!on);
+  }
+  var STATUS_TEXT = { running: "Running", complete: "Complete", partial: "Partial", failed: "Failed", cancelled: "Cancelled" };
+  function renderRun(j) {
+    var d = j.dash;
+    if (!d) { $("run").classList.toggle("hidden", !consoleOn); return; }
+    $("run").classList.remove("hidden");
+    var status = d.status;
+    var s = $("runstatus"); s.className = "status " + status; s.innerHTML = ""; if (status === "running") { s.appendChild(el("span", "spin")); } s.appendChild(document.createTextNode(" " + (STATUS_TEXT[status] || status)));
+    $("runmsg").textContent = d.cancel_requested && status === "running" ? "Cancelling after the current step…" : (j.result ? j.result.message : "");
+    $("runtitle").textContent = d.title || "Resolving the video…";
+    $("runsource").textContent = d.source;
+    $("clkstart").textContent = clock(d.started); $("clkend").textContent = d.ended ? clock(d.ended) : "–";
+    $("clkelapsed").dataset.start = d.started; $("clkelapsed").dataset.end = d.ended || "";
+    $("cancel").classList.toggle("hidden", status !== "running"); $("cancel").disabled = d.cancel_requested;
+    $("openreport").classList.toggle("hidden", !(j.result && j.result.report));
+    $("newrun").classList.toggle("hidden", status === "running");
+    $("newcheck").classList.toggle("hidden", status === "running");
+    // phases
+    var ul = $("phases"); ul.innerHTML = "";
+    d.phases.forEach(function (p) {
+      var li = el("li"); li.appendChild(el("span", "led " + p.state));
+      var mid = el("div"); mid.appendChild(el("div", "name", p.label)); if (p.detail) { mid.appendChild(el("div", "detail", p.detail)); }
+      li.appendChild(mid);
+      var t = el("div", "t");
+      if (p.state === "running") { t.dataset.start = p.started; t.textContent = dur(now() - p.started); }
+      else if (p.started && p.ended) { t.textContent = dur(p.ended - p.started); }
+      else if (p.state === "skipped") { t.textContent = "skipped"; }
+      li.appendChild(t); ul.appendChild(li);
+    });
+    // timers
+    var tb = $("timers"); tb.innerHTML = "";
+    d.timers.forEach(function (t) {
+      var box = el("div", "timer"); box.appendChild(el("div", "lbl", t.label));
+      var nums = el("div", "nums"); nums.dataset.timer = JSON.stringify(t); box.appendChild(nums);
+      var bar = el("div", "bar" + (t.deadline ? " wait" : "")), fillbar = el("i"); bar.appendChild(fillbar); box.appendChild(bar);
+      tb.appendChild(box);
+    });
+    tickTimers();
+    // counts
+    var st = d.stats, tiles = [
+      [st.claims_found, "claims found"], [st.claims_researched + " / " + (st.claims_total || 0), "researched"], [st.claims_skipped, "not researched"],
+      [st.sources, "sources"], [st.factchecks, "fact checks"], [st.words, "words"]];
+    var tl = $("tiles"); tl.innerHTML = "";
+    tiles.forEach(function (x) { var t = el("div", "tile"); t.appendChild(el("b", "", String(x[0] === undefined ? 0 : x[0]))); t.appendChild(el("span", "", x[1])); tl.appendChild(t); });
+    var vb = $("vbar"); vb.innerHTML = "";
+    var total = 0; Object.keys(d.verdicts).forEach(function (k) { total += d.verdicts[k]; });
+    if (total) {
+      var bar = el("div", "vbar"), legend = el("div", "legend");
+      Object.keys(d.verdicts).forEach(function (k) {
+        var i = el("i", vclass(k)); i.style.width = (100 * d.verdicts[k] / total) + "%"; i.title = k + ": " + d.verdicts[k]; bar.appendChild(i);
+        legend.appendChild(el("span", vclass(k), k + " " + d.verdicts[k]));
+      });
+      vb.appendChild(bar); vb.appendChild(legend);
+    }
+    // engines
+    var en = d.engines, models = Object.keys(en.models).map(function (m) { return m + " ×" + en.models[m]; });
+    var kv = [["Provider", en.provider], ["Models used", models.join(", ") || "–"], ["Retries & fallbacks", en.fallbacks.join(", ") || "none"],
+      ["Evidence", en.evidence.join(", ") || en.planned_evidence || "–"], ["Skipped / held", en.skipped.join("; ") || "none"], ["Speech model", "Whisper " + en.whisper]];
+    var dl = $("engines"); dl.innerHTML = "";
+    kv.forEach(function (x) { dl.appendChild(el("dt", "", x[0])); dl.appendChild(el("dd", "", x[1])); });
+    // claims
+    var cl = $("claims"); $("claimcount").textContent = d.claims.length + (st.claims_total ? " / " + st.claims_total : "");
+    if (d.claims.length) {
+      cl.innerHTML = "";
+      d.claims.slice().sort(function (a, b) { return a.id - b.id; }).forEach(function (c) {
+        var li = el("li"); li.appendChild(verdictChip(c.verdict)); li.appendChild(el("div", "", c.claim));
+        li.appendChild(el("div", "meta", "#" + c.id + (c.timestamp ? " · " + c.timestamp : "") + " · " + c.confidence + " confidence · " + c.sources + " source(s)" + (c.failed ? " · not researched" : "")));
+        cl.appendChild(li);
+      });
+    }
+    // warnings
+    $("warnbox").classList.toggle("hidden", !d.warnings.length); $("warncount").textContent = d.warnings.length;
+    var wl = $("warnings"); wl.innerHTML = ""; d.warnings.forEach(function (w) { wl.appendChild(el("li", "", w)); });
+  }
+  function tickTimers() {
+    var e = $("clkelapsed");
+    if (e.dataset.start) { e.textContent = dur((e.dataset.end ? +e.dataset.end : now()) - (+e.dataset.start)); }
+    document.querySelectorAll("#phases .t[data-start]").forEach(function (t) { t.textContent = dur(now() - (+t.dataset.start)); });
+    document.querySelectorAll("#timers .nums").forEach(function (n) {
+      var t = JSON.parse(n.dataset.timer), el2 = now() - t.started, bar = n.parentNode.querySelector(".bar i"), pct = 0;
+      if (t.deadline) { var left = Math.max(0, t.deadline - now()); n.textContent = "retrying in " + dur(left); pct = 100 * (1 - left / Math.max(1, t.deadline - t.started)); }
+      else if (t.limit) { n.textContent = dur(el2) + " elapsed · times out in " + dur(t.limit - el2); pct = 100 * el2 / t.limit; }
+      else { n.textContent = dur(el2) + " elapsed"; pct = 100; }
+      bar.style.width = Math.min(100, Math.max(2, pct)) + "%";
+    });
+    document.querySelectorAll("[data-until]").forEach(function (u) { u.textContent = dur(+u.dataset.until - now()); });
+  }
+  setInterval(tickTimers, 1000);
+  $("cancel").addEventListener("click", function () {
+    if (!confirm("Cancel this check? It stops after the current step (a model request can take up to a minute and a half).")) { return; }
+    api("/api/job/cancel", "POST", {}).then(poll).catch(function (e) { toast(e.message); });
+  });
+  $("openreport").addEventListener("click", function () { if (job && job.result) { showTab("reports"); openReport(job.result.report); } });
+  $("newrun").addEventListener("click", function () { $("newcheck").classList.remove("hidden"); $("source").value = ""; $("source").focus(); window.scrollTo(0, 0); });
+
+  // ---------------------------------------------------------------- reports library
+  var lib = { filter: "all", tag: "", selecting: false, selected: {}, rows: [], current: null, section: "overview", tags: [] };
+  var searchTimer = null;
+  $("q").addEventListener("input", function () { clearTimeout(searchTimer); searchTimer = setTimeout(loadReports, 250); });
+  $("fulltext").addEventListener("change", loadReports);
+  document.querySelectorAll("[data-filter]").forEach(function (b) { b.addEventListener("click", function () { lib.filter = b.dataset.filter; loadReports(); }); });
+  function showLibrary() { $("viewer").classList.add("hidden"); $("trashview").classList.add("hidden"); $("libview").classList.remove("hidden"); loadReports(); }
+  function refreshReportCount() { api("/api/reports").then(function (r) { $("repcount").textContent = r.reports.length || ""; }, function () {}); }
+  function loadReports() {
+    var q = $("q").value.trim(), params = "?q=" + encodeURIComponent(q) + (lib.filter === "pinned" ? "&pinned=1" : "") + (lib.filter === "locked" ? "&locked=1" : "") + ($("fulltext").checked ? "&full=1" : "");
+    document.querySelectorAll("[data-filter]").forEach(function (b) { b.classList.toggle("tag", b.dataset.filter === lib.filter); });
+    return api("/api/reports" + params).then(function (r) {
+      lib.rows = r.reports; lib.tags = r.tags;
+      $("trashbtn").textContent = "Trash" + (r.trash ? " (" + r.trash + ")" : "");
+      if (!q && lib.filter === "all") { $("repcount").textContent = r.reports.length || ""; }
+      var tf = $("tagfilters"); tf.innerHTML = "";
+      r.tags.slice(0, 30).forEach(function (t) {
+        var c = el("button", "chip tag", "#" + t.tag + " " + t.count);
+        c.addEventListener("click", function () { var box = $("q"), word = "#" + t.tag; box.value = (box.value.split(/\s+/).indexOf(word) >= 0 ? box.value : (box.value + " " + word)).trim(); loadReports(); });
+        tf.appendChild(c);
+      });
+      Object.keys(lib.selected).forEach(function (n) { if (!r.reports.some(function (x) { return x.name === n; })) { delete lib.selected[n]; } });
+      renderList();
+    }).catch(function (e) { $("rlist").innerHTML = '<li class="empty bad">' + esc(e.message) + "</li>"; });
+  }
+  function renderList() {
+    var ul = $("rlist"); ul.innerHTML = "";
+    if (!lib.rows.length) { ul.innerHTML = '<li class="empty">' + ($("q").value || lib.filter !== "all" ? "No reports match." : "No reports yet. Run a check to create one.") + "</li>"; }
+    lib.rows.forEach(function (r) {
+      var li = el("li", "ritem");
+      var cb = el("input"); cb.type = "checkbox"; cb.checked = !!lib.selected[r.name]; cb.classList.toggle("hidden", !lib.selecting); cb.setAttribute("aria-label", "Select " + (r.title || r.name));
+      cb.addEventListener("change", function () { if (cb.checked) { lib.selected[r.name] = true; } else { delete lib.selected[r.name]; } updateSelbar(); });
+      var left = el("div"); left.appendChild(cb); li.appendChild(left);
+      var main = el("div", "main");
+      main.appendChild(el("div", "rt", (r.pinned ? "📌 " : "") + (r.title || r.name)));
+      var meta = el("div", "rm");
+      if (r.verdict) { meta.appendChild(verdictChip(r.verdict)); }
+      meta.appendChild(el("span", "", when(r.modified)));
+      if (r.claims) { meta.appendChild(el("span", "", r.claims + " claims")); }
+      if (r.duration) { meta.appendChild(el("span", "", r.duration)); }
+      if (r.status && r.status !== "complete") { meta.appendChild(el("span", "chip warn", r.status)); }
+      if (r.locked) { meta.appendChild(el("span", "chip", "🔒 locked")); }
+      r.tags.forEach(function (t) { var c = el("span", "chip tag", "#" + t); c.addEventListener("click", function (ev) { ev.stopPropagation(); $("q").value = "#" + t; loadReports(); }); meta.appendChild(c); });
+      main.appendChild(meta);
+      if (r.notes) { main.appendChild(el("div", "note", r.notes)); }
+      main.addEventListener("click", function () { if (lib.selecting) { cb.checked = !cb.checked; cb.dispatchEvent(new Event("change")); } else { openReport(r.name); } });
+      li.appendChild(main);
+      var acts = el("div", "acts");
+      var pin = el("button", "btn icon ghost ricon" + (r.pinned ? " on" : ""), "📌"); pin.title = r.pinned ? "Unpin" : "Pin";
+      pin.addEventListener("click", function () { setMeta(r.name, { pinned: !r.pinned }).then(loadReports); });
+      var lock = el("button", "btn icon ghost ricon" + (r.locked ? " on" : ""), r.locked ? "🔒" : "🔓"); lock.title = r.locked ? "Unlock" : "Lock (protect from deleting)";
+      lock.addEventListener("click", function () { setMeta(r.name, { locked: !r.locked }).then(loadReports); });
+      acts.appendChild(pin); acts.appendChild(lock); li.appendChild(acts);
+      ul.appendChild(li);
+    });
+    updateSelbar();
+  }
+  function setMeta(name, changes) { return api("/api/report/meta", "POST", Object.assign({ name: name }, changes)).catch(function (e) { toast(e.message); throw e; }); }
+  function selectedNames() { return Object.keys(lib.selected); }
+  function updateSelbar() {
+    $("selbar").classList.toggle("hidden", !lib.selecting);
+    var n = selectedNames().length; $("selcount").textContent = n + " selected";
+    $("selall").checked = n > 0 && n === lib.rows.length;
+    $("zipsel").disabled = !n && !$("zipdiag").checked; $("delsel").disabled = !n;
+    $("selectmode").classList.toggle("on", lib.selecting);
+  }
+  $("selectmode").addEventListener("click", function () { lib.selecting = !lib.selecting; if (!lib.selecting) { lib.selected = {}; } renderList(); });
+  $("selclose").addEventListener("click", function () { lib.selecting = false; lib.selected = {}; renderList(); });
+  $("selall").addEventListener("change", function () { lib.selected = {}; if ($("selall").checked) { lib.rows.forEach(function (r) { lib.selected[r.name] = true; }); } renderList(); });
+  $("zipdiag").addEventListener("change", updateSelbar);
+  $("zipsel").addEventListener("click", function () {
+    var b = $("zipsel"); b.disabled = true;
+    download("/api/reports/zip", { names: selectedNames(), diagnostics: $("zipdiag").checked }).catch(function (e) { toast(e.message); }).then(function () { b.disabled = false; });
+  });
+  function afterDelete(res) {
+    var parts = [];
+    if (res.deleted.length) { parts.push(res.deleted.length + " moved to Trash"); }
+    if (res.locked.length) { parts.push(res.locked.length + " locked report(s) kept"); }
+    lib.selected = {};
+    toast(parts.join(" · ") || "Nothing deleted.", res.batch ? "Undo" : "", res.batch ? function () {
+      api("/api/reports/restore", "POST", { batch: res.batch }).then(function (r) { toast(r.restored.length + " restored."); showLibrary(); });
+    } : null, 8000);
+    loadReports();
+  }
+  $("delsel").addEventListener("click", function () {
+    var names = selectedNames(); if (!names.length) { return; }
+    if (!confirm("Move " + names.length + " report(s) to the Trash? Locked reports are kept.")) { return; }
+    api("/api/reports/delete", "POST", { names: names }).then(afterDelete).catch(function (e) { toast(e.message); });
+  });
+  $("delall").addEventListener("click", function () {
+    var locked = lib.rows.filter(function (r) { return r.locked; }).length;
+    if (!confirm("Move ALL unlocked reports to the Trash?" + (locked ? " " + locked + " locked report(s) will be kept." : ""))) { return; }
+    api("/api/reports/delete", "POST", { all: true }).then(afterDelete).catch(function (e) { toast(e.message); });
+  });
+
+  // trash
+  $("trashbtn").addEventListener("click", showTrash);
+  $("trashback").addEventListener("click", showLibrary);
+  function showTrash() {
+    $("libview").classList.add("hidden"); $("viewer").classList.add("hidden"); $("trashview").classList.remove("hidden");
+    api("/api/trash").then(function (r) {
+      var ul = $("trashlist"); ul.innerHTML = "";
+      if (!r.items.length) { ul.innerHTML = '<li class="empty">The trash is empty.</li>'; }
+      r.items.forEach(function (it) {
+        var li = el("li", "ritem"); li.appendChild(el("span", "ricon", "🗑"));
+        var m = el("div", "main"); m.appendChild(el("div", "rt", it.name));
+        m.appendChild(el("div", "rm", "Deleted " + when(it.deleted) + " · removed for good in " + it.days_left + " day(s)")); li.appendChild(m);
+        var a = el("div", "acts"), rs = el("button", "btn sm", "Restore"), rm = el("button", "btn sm danger", "Delete");
+        rs.addEventListener("click", function () { api("/api/reports/restore", "POST", { ids: [it.id] }).then(function () { toast("Restored."); showTrash(); }); });
+        rm.addEventListener("click", function () { if (confirm("Delete " + it.name + " for good?")) { api("/api/trash/purge", "POST", { ids: [it.id] }).then(showTrash); } });
+        a.appendChild(rs); a.appendChild(rm); li.appendChild(a); ul.appendChild(li);
+      });
+    }).catch(function (e) { toast(e.message); });
+  }
+  $("trashempty").addEventListener("click", function () { if (confirm("Delete everything in the Trash for good?")) { api("/api/trash/purge", "POST", { all: true }).then(showTrash); } });
+
+  // viewer
+  function openReport(name) {
+    return api("/api/report?name=" + encodeURIComponent(name)).then(function (r) {
+      // A different report opens on its shareable summary; re-opening the same one keeps the chosen section.
+      var same = lib.current && lib.current.name === r.name;
+      lib.current = r;
+      if (!same || !r.sections.some(function (s) { return s.id === lib.section; })) { lib.section = r.sections.some(function (s) { return s.id === "s1"; }) ? "s1" : "overview"; }
+      $("libview").classList.add("hidden"); $("trashview").classList.add("hidden"); $("viewer").classList.remove("hidden");
+      $("vtitle").textContent = r.header.title || r.name;
+      var vm = $("vmeta"); vm.innerHTML = "";
+      if (r.header.verdict) { vm.appendChild(verdictChip(r.header.verdict)); }
+      [r.header.date, r.header.uploader, r.header.duration, r.header.claims ? r.header.claims + " claims" : "", r.header.model].forEach(function (x) { if (x) { vm.appendChild(el("span", "", x)); } });
+      $("vnotes").value = r.meta.notes; editTags = r.meta.tags.slice(); renderTagEditor(); setMsg($("vsavemsg"), "", "");
+      paintFlags();
+      renderSections();
+      window.scrollTo(0, 0);
+    }).catch(function (e) { toast(e.message); });
+  }
+  function paintFlags() {
+    var m = lib.current.meta;
+    $("vpin").classList.toggle("on", m.pinned); $("vpin").title = m.pinned ? "Unpin" : "Pin";
+    $("vlock").classList.toggle("on", m.locked); $("vlock").textContent = m.locked ? "🔒" : "🔓"; $("vlock").title = m.locked ? "Unlock" : "Lock";
+    $("vdelete").disabled = m.locked; $("vdelete").title = m.locked ? "Unlock the report to delete it" : "";
+    $("vrerun").disabled = !lib.current.header.url;
+  }
+  function renderSections() {
+    var r = lib.current, nav = $("secnav"); nav.innerHTML = "";
+    var claims = r.sections.filter(function (s) { return s.kind === "claim"; });
+    var entries = r.sections.filter(function (s) { return s.kind !== "claim"; }).map(function (s) { return [s.id, s.title]; });
+    entries.push(["full", "Full report"]);
+    entries.forEach(function (x) {
+      var b = el("button", "btn sm" + (lib.section === x[0] || (x[0] === "s3" && /^claim-/.test(lib.section)) ? " on" : ""), x[1]);
+      b.addEventListener("click", function () { lib.section = x[0]; renderSections(); });
+      nav.appendChild(b);
+    });
+    var pick = $("claimpick"), showClaims = lib.section === "s3" || /^claim-/.test(lib.section);
+    pick.classList.toggle("hidden", !showClaims || !claims.length); pick.innerHTML = "";
+    if (showClaims && claims.length) {
+      var all = el("button", "btn sm" + (lib.section === "s3" ? " on" : ""), "All claims"); all.addEventListener("click", function () { lib.section = "s3"; renderSections(); }); pick.appendChild(all);
+      claims.forEach(function (c) {
+        var b = el("button", "btn sm" + (lib.section === c.id ? " on" : "")); b.appendChild(verdictChip(c.verdict)); b.appendChild(el("span", "", c.title.replace(/^Claim /, "#") + " " + c.claim));
+        b.addEventListener("click", function () { lib.section = c.id; renderSections(); }); pick.appendChild(b);
+      });
+    }
+    var sec = currentSection();
+    $("reportbody").innerHTML = render(sec.markdown);
+    $("secinfo").textContent = sec.title;
+  }
+  function currentSection() {
+    var r = lib.current;
+    if (lib.section === "full") { return { title: "Full report", markdown: r.markdown, text: r.sections.map(function (s) { return s.kind === "claim" ? null : s.text; }).filter(Boolean).join("\n\n") }; }
+    return r.sections.filter(function (s) { return s.id === lib.section; })[0] || r.sections[0];
+  }
+  $("copytext").addEventListener("click", function (ev) { copy(currentSection().text, ev.currentTarget); });
+  $("copymd").addEventListener("click", function (ev) { copy(currentSection().markdown, ev.currentTarget); });
+  $("back").addEventListener("click", showLibrary);
+  $("vpin").addEventListener("click", function () { var m = lib.current.meta; setMeta(lib.current.name, { pinned: !m.pinned }).then(function (r) { lib.current.meta = r.meta; paintFlags(); toast(r.meta.pinned ? "Pinned." : "Unpinned."); }); });
+  $("vlock").addEventListener("click", function () { var m = lib.current.meta; setMeta(lib.current.name, { locked: !m.locked }).then(function (r) { lib.current.meta = r.meta; paintFlags(); toast(r.meta.locked ? "Locked: it cannot be deleted until unlocked." : "Unlocked."); }); });
+  $("vdownload").addEventListener("click", function () { saveBlob(new Blob([lib.current.markdown], { type: "text/markdown" }), lib.current.name); });
+  $("vzip").addEventListener("click", function () { download("/api/reports/zip", { names: [lib.current.name], diagnostics: false }).catch(function (e) { toast(e.message); }); });
+  $("vdelete").addEventListener("click", function () {
+    if (!confirm("Move this report to the Trash?")) { return; }
+    api("/api/reports/delete", "POST", { names: [lib.current.name] }).then(function (res) { showLibrary(); afterDelete(res); }).catch(function (e) { toast(e.message); });
+  });
+  $("vrerun").addEventListener("click", function () { $("source").value = lib.current.header.url; showTab("check"); $("newcheck").classList.remove("hidden"); toast("Link loaded. Check the options and press Start."); });
+  var editTags = [];
+  function renderTagEditor() {
+    var box = $("vtags"), input = $("vtaginput");
+    box.querySelectorAll(".chip").forEach(function (c) { c.remove(); });
+    editTags.forEach(function (t, i) {
+      var c = el("span", "chip tag x", "#" + t), x = el("button", "", "×"); x.setAttribute("aria-label", "Remove tag " + t);
+      x.addEventListener("click", function () { editTags.splice(i, 1); renderTagEditor(); }); c.appendChild(x); box.insertBefore(c, input);
+    });
+  }
+  function addTagsFromInput() {
+    var raw = $("vtaginput").value; $("vtaginput").value = "";
+    raw.split(/[\s,]+/).forEach(function (t) { t = t.replace(/^#+/, "").toLowerCase().replace(/[^\w-]+/g, "").slice(0, 32); if (t && editTags.indexOf(t) < 0) { editTags.push(t); } });
+    renderTagEditor();
+  }
+  $("vtaginput").addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === "," || ev.key === " ") { ev.preventDefault(); addTagsFromInput(); } else if (ev.key === "Backspace" && !ev.target.value && editTags.length) { editTags.pop(); renderTagEditor(); } });
+  $("vtaginput").addEventListener("blur", addTagsFromInput);
+  $("vsave").addEventListener("click", function () {
+    addTagsFromInput();
+    setMeta(lib.current.name, { notes: $("vnotes").value, tags: editTags }).then(function (r) { lib.current.meta = r.meta; editTags = r.meta.tags.slice(); renderTagEditor(); setMsg($("vsavemsg"), "Saved.", "ok"); });
+  });
+
+  // ---------------------------------------------------------------- system
+  function loadSystem() { loadUpdate(); loadHolds(); loadDoctor(); }
+  function loadUpdate() {
+    api("/api/update").then(renderUpdate).catch(function (e) { setMsg($("updmsg"), e.message, "bad"); });
+  }
+  function renderUpdate(u) {
+    var dl = $("updinfo"); dl.innerHTML = "";
+    var status = u.behind === null || u.behind === undefined ? "Not checked yet" : (u.behind ? u.behind + " update(s) available" : "Up to date");
+    [["Version", u.version], ["Status", status], ["Source", u.source_dir || "unknown – run install.sh (or install.ps1) from your clone once"],
+      ["Branch", u.branch || "–"], ["Last checked", when(u.last_checked)], ["Last updated", when(u.installed_at)]].forEach(function (x) { dl.appendChild(el("dt", "", x[0])); dl.appendChild(el("dd", "", x[1])); });
+    if (u.dirty) { dl.appendChild(el("dt", "", "Note")); dl.appendChild(el("dd", "", "The checkout has local changes; the update may refuse to pull.")); }
+    var c = $("updcommits"); c.innerHTML = "";
+    if (u.commits && u.commits.length) { var ul = el("ul"); u.commits.forEach(function (x) { ul.appendChild(el("li", "mono", x)); }); c.appendChild(ul); }
+    $("updapply").disabled = !u.behind || !u.source_dir;
+    $("updcheck").disabled = !u.source_dir || !u.git;
+    if (u.error) { setMsg($("updmsg"), u.error, "bad"); }
+  }
+  $("updcheck").addEventListener("click", function () {
+    var b = $("updcheck"); b.disabled = true; setMsg($("updmsg"), "Checking the repository…", "");
+    api("/api/update/check", "POST", {}).then(function (u) { renderUpdate(u); setMsg($("updmsg"), u.behind ? "New commits are available." : "UVT is up to date.", "ok"); })
+      .catch(function (e) { setMsg($("updmsg"), e.message, "bad"); loadUpdate(); }).then(function () { b.disabled = false; });
+  });
+  $("updapply").addEventListener("click", function () {
+    if (!confirm("Pull the new commits and reinstall UVT? The web interface restarts by itself when it is done.")) { return; }
+    $("updlog").innerHTML = ""; $("updlogbox").classList.remove("hidden"); setMsg($("updmsg"), "Updating…", "");
+    api("/api/update/apply", "POST", {}).then(function () { logNext = 0; poll(); }).catch(function (e) { setMsg($("updmsg"), e.message, "bad"); });
+  });
+  function renderUpdateJob(j) {
+    $("updlogbox").classList.remove("hidden");
+    if (j.status === "running") { setMsg($("updmsg"), "Updating… (" + j.log.length + " new line(s))", ""); $("updapply").disabled = true; }
+    else if (j.result) { setMsg($("updmsg"), j.result.message, j.result.exit_code === 0 ? "ok" : "bad"); }
+  }
+  function loadHolds() {
+    api("/api/holds").then(function (r) {
+      clockSkew = r.now - Date.now() / 1000;
+      var box = $("holds"); box.innerHTML = ""; $("holdsclear").disabled = !r.holds.length;
+      if (!r.holds.length) { box.innerHTML = '<p class="muted">Nothing is held. Every model and search source is tried in its normal order.</p>'; return; }
+      var t = el("table", "simple"); t.innerHTML = "<tr><th>What</th><th>Why</th><th>Expires in</th><th></th></tr>";
+      r.holds.forEach(function (h) {
+        var tr = el("tr"), what = el("td"); what.appendChild(el("div", "", h.name)); what.appendChild(el("div", "small muted", h.kind + (h.provider && h.kind === "Model" ? " · " + h.provider : "")));
+        tr.appendChild(what); tr.appendChild(el("td", "", h.reason));
+        var u = el("td", "mono"); u.dataset.until = h.until; u.textContent = dur(h.until - now()); tr.appendChild(u);
+        var c = el("td"), b = el("button", "btn sm", "Clear"); b.addEventListener("click", function () { api("/api/holds/clear", "POST", { keys: [h.key] }).then(function () { toast(h.name + " cleared."); loadHolds(); }); }); c.appendChild(b); tr.appendChild(c);
+        t.appendChild(tr);
+      });
+      box.appendChild(t);
+    }).catch(function (e) { $("holds").textContent = e.message; });
+  }
+  $("holdsclear").addEventListener("click", function () { api("/api/holds/clear", "POST", { all: true }).then(function (r) { toast(r.cleared + " hold(s) cleared."); loadHolds(); }); });
+  function loadDoctor() {
+    $("doctor").innerHTML = '<span class="spin"></span> Checking…';
+    api("/api/doctor").then(function (r) {
+      var ul = el("ul", "phases"); r.checks.forEach(function (c) {
+        var li = el("li"); li.appendChild(el("span", "led " + (c.ok ? "done" : "failed")));
+        var m = el("div"); m.appendChild(el("div", "name", c.name)); m.appendChild(el("div", "detail", c.detail)); li.appendChild(m); li.appendChild(el("div", "t", c.kind)); ul.appendChild(li);
+      });
+      $("doctor").innerHTML = ""; $("doctor").appendChild(ul);
+    }).catch(function (e) { $("doctor").textContent = e.message; });
+  }
+  $("doctorrun").addEventListener("click", loadDoctor);
+  $("diagzip").addEventListener("click", function () { download("/api/reports/zip", { names: [], diagnostics: true }).catch(function (e) { toast(e.message); }); });
+  $("stop").addEventListener("click", function () {
+    if (!confirm("Stop the web interface?")) { return; }
+    api("/api/shutdown", "POST", {}).then(function () { clearTimeout(pollTimer); document.querySelector("main").innerHTML = '<div class="card">The web interface has stopped. You can close this tab.</div>'; })
+      .catch(function (e) { toast(e.message); });
+  });
+
+  // ---------------------------------------------------------------- start
+  setConsole(consoleOn);
+  loadState().then(function () { refreshReportCount(); poll(); }).catch(function (e) {
     var box = $("fatal"); box.classList.remove("hidden"); box.textContent = e.message;
-    ["check", "reports", "settings"].forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
+    TABS.forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
   });
 }());
 </script>

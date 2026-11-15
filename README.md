@@ -194,9 +194,21 @@ always come from what was retrieved, never from model prose, and results are ran
 
 ## Web interface
 
-`uvt --gui` serves a single page on `http://127.0.0.1:8787` and opens it with a one-time session token. From there you
-can start a check (link, device path or uploaded file), watch progress, read and delete reports, copy the shareable
-debunk, and manage settings and keys. Key values are never sent back to the browser.
+`uvt --gui` serves a single page on `http://127.0.0.1:8787` and opens it with a one-time session token. Key values are
+never sent back to the browser. Tabs:
+
+| Tab | What it does |
+| --- | --- |
+| **Check** | Start a check (link, device path or uploaded file). The run dashboard shows a light per phase (grey pending, pulsing blue running, green done, amber warning, red failed), start/elapsed/end clocks, live countdowns for model waits and retries, counts (claims, sources, fact checks, words), a verdict bar, the engines used (models, fallbacks, evidence, skipped sources) and each claim's verdict as it finishes. **Show console** reveals the terminal output at any time; **Cancel** stops after the current step. |
+| **Reports** | Search titles, URLs, notes, claims and `#tags` (`"quoted phrases"` stay together; tick *Search full report text* to search everything). Filter by Pinned or Locked or tap a tag. **Select** for multi-select: **Zip** (reports only, or tick *Diagnostics bundle*), **Delete**, **Delete all**. Deleted reports go to **Trash** for 30 days (Undo, Restore, Empty). 📌 pins a report to the top; 🔒 locks it so no delete (single, multi or all) touches it. Open a report to edit its **notes** and **#tags**, re-run its link, and view or copy one section, one claim or the whole report as plain text or Markdown. |
+| **Keys** | Save, remove and **Test** each API key (Test makes one small real request). |
+| **Settings** | Defaults, search and local-model addresses, report copying, browser notification when a check finishes. |
+| **System** | **Update UVT** (check the repository, list new commits, install; the page reconnects after the automatic restart; shows last checked and last updated), model and search **holds** with countdowns (clear one or all), health check, diagnostics bundle download, stop the server. |
+
+Notes, tags, pins and locks are stored in `.uvt-library.json` in the reports folder; deleted reports in `.uvt-trash/`.
+Update UVT needs the git checkout you installed from: running `install.sh` / `install.ps1` from your clone records it.
+A diagnostics bundle contains the end of `uvt.log`, the health check, the holds and your settings, with anything that
+looks like a key replaced by `[redacted]`; the key store is never included.
 
 `uvt --gui --host 0.0.0.0` makes it reachable from other devices on your network using the printed link. That link
 grants full control and the connection is not encrypted, so only do this on a network you trust.

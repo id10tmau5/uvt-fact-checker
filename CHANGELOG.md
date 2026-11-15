@@ -61,7 +61,14 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - **Twelfth device run:** when sentences naming people or organisations are still unquoted after the completeness
   check, it runs once more (shown as "Second look at part N"); several "[C2] ... [C3] ..." points in one bullet are split.
 - **Thirteenth device run:** UVT's own [m:ss] markers are removed from quotes in the report.
-- **Local web interface** (`uvt --gui`).
+- **Local web interface** (`uvt --gui`), redesigned: run dashboard with phase lights, live timers and countdowns,
+  counts, verdict bar, engines and live claim verdicts (the console is a toggle); Cancel; report library with search,
+  `#tags`, notes, pin, lock, multi-select zip (optionally a diagnostics bundle) and delete, Delete all, 30-day Trash
+  with Undo/Restore, section and per-claim view/copy, Re-run; separate Keys tab with key tests; System tab with
+  Update UVT (check, commit list, install, automatic restart, last checked/updated), clearable model/search holds,
+  health check and diagnostics; light/dark theme and browser notifications.
+- Structured progress events (`progress.py`), report library (`library.py`) and updater (`updater.py`); the installers
+  record the source checkout and replace `uvt.pyz` atomically.
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.
 - `-v/--version`, `-P/--provider`, `--no-ai`, `--whisper-model`, `--language`, `--research`, `--quality`,

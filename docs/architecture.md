@@ -37,7 +37,10 @@
 | `pipeline.py` | One job from start to finish; decides the report status. |
 | `exitcodes.py` | The exit codes, defined once. |
 | `integrate.py` | `uvt --install`: launcher, compatibility stub, Android shortcuts and share hook. |
-| `webui.py`, `webui.html` | Local web interface. |
+| `webui.py`, `webui.html` | Local web interface: JSON API and the single page (dashboard, library, keys, settings, system). |
+| `progress.py` | Structured progress events, the dashboard reducer and cooperative job cancellation. |
+| `library.py` | Report notes/tags/pin/lock, search, sections, 30-day trash, zip and diagnostics bundle. |
+| `updater.py` | Records the install checkout; checks for and installs updates with git and the installer. |
 | `cli.py` | Arguments, menu, key and settings managers. |
 
 ## Job pipeline
