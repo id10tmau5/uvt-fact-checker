@@ -70,8 +70,8 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - **Web sessions:** the session link survives restarts and is remembered by the browser, so a closed tab reopens at
   the bare address; starting `uvt --gui` (or the widget) while it is already running just reopens the page; a
   reconnect screen accepts a pasted link. `uvt --gui --background` runs it detached (wake lock and an Android
-  notification with Open/Stop buttons) and `uvt --gui --stop` stops it. The UVT_Web_UI widget starts the server detached; a copy in
-  `~/.shortcuts/tasks/` runs with no terminal at all. System tab: Restart web interface, New session link,
+  notification with Open/Stop buttons) and `uvt --gui --stop` stops it. The UVT_Web_UI widget is a background task in `~/.shortcuts/tasks/`,
+  so no Termux session opens. System tab: Restart web interface, New session link,
   Copy link.
 - Structured progress events (`progress.py`), report library (`library.py`) and updater (`updater.py`); the installers
   record the source checkout and replace `uvt.pyz` atomically.
