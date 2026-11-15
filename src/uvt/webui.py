@@ -37,6 +37,22 @@ from .pipeline import JobOptions, run_job
 MAX_JSON_BYTES = 256 * 1024
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024
 MAX_LOG_LINES = 2000
+SERVICE_WORKER = b"""'use strict';
+// UVT offline shell: only the page itself is kept, never API answers or reports.
+const SHELL = 'uvt-shell-v1';
+self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('activate', function (event) { event.waitUntil(self.clients.claim()); });
+self.addEventListener('fetch', function (event) {
+  var url = new URL(event.request.url);
+  if (event.request.mode !== 'navigate' || (url.pathname !== '/' && url.pathname !== '/index.html')) { return; }
+  event.respondWith(fetch(event.request).then(function (response) {
+    if (response.ok) { var copy = response.clone(); caches.open(SHELL).then(function (cache) { cache.put('/', copy); }); }
+    return response;
+  }).catch(function () {
+    return caches.match('/').then(function (cached) { return cached || Response.error(); });
+  }));
+});
+"""
 TOKEN_ENV = "UVT_WEB_TOKEN"     # set only when the server restarts itself after an update
 _UPLOAD_NAME_RE = re.compile(r"[^\w.\- ]+")
 EDITABLE_SETTINGS = ("default_provider", "quality", "whisper_model", "language", "research_mode", "max_claims",
@@ -318,7 +334,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy",
                          "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src %s; " % (("'nonce-%s'" % nonce) if nonce else "'none'") +
-                         "img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+                         "img-src 'self' data:; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
         self.end_headers()
         self.wfile.write(data)
 
@@ -369,6 +385,12 @@ class Handler(BaseHTTPRequestHandler):
             page = pkgutil.get_data("uvt", "webui.html") or b"UVT web page is missing from this build."
             nonce = secrets.token_urlsafe(16)
             return self._send(200, page.replace(b"__UVT_NONCE__", nonce.encode("ascii")), "text/html; charset=utf-8", nonce=nonce)
+        if parsed.path == "/sw.js":
+            # Keeps a copy of the page so a reload after the server stopped shows UVT's own
+            # "not running" screen (and reconnects by itself) instead of the browser's error page.
+            if not host_allowed(self.headers.get("Host"), self.state.host):
+                return self._send(403, b"Forbidden host.", "text/plain; charset=utf-8")
+            return self._send(200, SERVICE_WORKER, "text/javascript; charset=utf-8")
         if not parsed.path.startswith("/api/"):
             return self._send(404, {"error": "Not found."})
         if not self._authorised():
@@ -599,11 +621,45 @@ def lan_address():
         return ""
 
 
+class _TrackingServer(ThreadingHTTPServer):
+    """A threading server that can close its open keep-alive connections when it stops.
+
+    Without this, a browser keeps talking to a stopped server over connections that
+    were opened before Stop, so the page never notices the server is gone.
+    """
+
+    def server_activate(self):
+        self._open = set()
+        self._open_lock = threading.Lock()
+        super().server_activate()
+
+    def process_request(self, request, client_address):
+        with self._open_lock:
+            self._open.add(request)
+        super().process_request(request, client_address)
+
+    def shutdown_request(self, request):
+        with self._open_lock:
+            self._open.discard(request)
+        super().shutdown_request(request)
+
+    def close_connections(self):
+        """Close the listening socket and every open connection."""
+        self.server_close()
+        with self._open_lock:
+            open_now = list(self._open)
+        for request in open_now:
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
 def make_server(host, port, keystore, token=None):
     """Create the HTTP server (not yet serving). Port 0 picks a free port."""
     state = AppState(keystore, token or os.environ.pop(TOKEN_ENV, "") or secrets.token_urlsafe(24), host)
     handler = type("UVTHandler", (Handler,), {"state": state})
-    server_class = type("UVTServer", (ThreadingHTTPServer,), {
+    server_class = type("UVTServer", (_TrackingServer,), {
         "address_family": socket.AF_INET6 if ":" in host else socket.AF_INET,
         # On Windows SO_REUSEADDR would let a second copy bind the same port silently.
         "allow_reuse_address": os.name != "nt",
@@ -801,7 +857,7 @@ def serve(host, port, keystore, open_browser=True):
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
+        server.close_connections()
         worker = state.worker
         if worker is not None and worker.is_alive():
             console.info("A check is still running; waiting for it to finish (Ctrl+C again to abandon it)...")

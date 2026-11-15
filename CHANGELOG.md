@@ -143,6 +143,9 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - The in-place timer line is kept short so rotating the phone does not leave wrapped fragments behind.
 - Default request timeout lowered from 120 to 90 seconds.
 - Facebook titles ("63K views · 28K reactions | ... | page name") are cleaned for the report and the filename.
+- Reloading the web page after Stop (from the notification or the page) showed the browser's "can't be reached"
+  error. The page shell is now cached by a service worker, so a reload shows UVT's "not running" screen, and an open
+  tab reconnects by itself as soon as the web interface starts again. Open connections are closed on stop.
 
 ### Security
 

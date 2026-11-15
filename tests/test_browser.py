@@ -183,6 +183,30 @@ class BrowserTests(helpers.IsolatedCase):
         self.page.locator("#holds", has_text="Nothing is held").wait_for()
         self.assertEqual(self.errors, [])
 
+    def test_reload_after_stop_shows_uvt_screen_and_reconnects(self):
+        self.open()
+        self.wait_ready()
+        self.page.evaluate("() => navigator.serviceWorker.ready")
+        self.page.reload()                                                        # this load goes through the worker and is kept
+        self.wait_ready()
+        self.page.wait_for_function("() => caches.keys().then(k => k.length > 0)")
+        port = self.web.server_address[1]
+        self.page.click(".tabs button[data-tab=system]")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.click("#stop")
+        self.page.locator("#fatal:not(.hidden)").wait_for()
+        self.web.close_connections()                                              # as the real server does after Stop
+        self.page.reload()
+        self.page.locator("#fatalmsg", has_text="not running").wait_for(timeout=15000)
+        self.shot("8-stopped")
+        # starting it again (widget / uvt --gui) brings the page back without touching it
+        again, state = webui.make_server("127.0.0.1", port, self.keystore, token="browser-token")
+        threading.Thread(target=again.serve_forever, daemon=True).start()
+        self.addCleanup(again.server_close)
+        self.addCleanup(again.shutdown)
+        self.wait_ready()
+        self.assertTrue(self.page.locator("#fatal").is_hidden())
+
     def test_lost_tab_reconnects_without_a_restart(self):
         self.open()
         self.wait_ready()

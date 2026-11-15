@@ -207,6 +207,8 @@ never sent back to the browser. Tabs:
 | **System** | **Update UVT** (check the repository, list new commits, install; the page reconnects after the automatic restart; shows last checked and last updated), model and search **holds** with countdowns (clear one or all), health check, diagnostics bundle download, stop the server. |
 
 The session link is kept in `web_session.json` (owner-only) and in the browser, so a closed tab can be reopened at `http://127.0.0.1:8787`; if the browser lost it, tap the widget or run `uvt --gui` again: a running server is reused, not restarted. **New session link** (System) invalidates every old link.
+After the web interface stops, reloading the page shows UVT's "not running" screen (kept by the browser after the first
+visit) and the tab reconnects by itself once you tap the widget or run `uvt --gui`.
 
 Notes, tags, pins and locks are stored in `.uvt-library.json` in the reports folder; deleted reports in `.uvt-trash/`.
 Update UVT needs the git checkout you installed from: running `install.sh` / `install.ps1` from your clone records it.
