@@ -452,10 +452,13 @@ class WebUiTests(MockedCase):
         self.assertEqual(self.call("/api/report?name=UVT_ok.md")[1]["markdown"], "# hi")
         for name in ("../secret.md", "..%2Fsecret.md", "/etc/passwd", "UVT_ok.md/../../secret.md", "nope.md", "x.txt"):
             self.assertEqual(self.call("/api/report?name=" + name)[0], 404, name)
-        self.assertEqual(self.call("/api/report/delete", "POST", {"name": "../secret.md"})[0], 404)
+        result = self.call("/api/reports/delete", "POST", {"names": ["../secret.md", "/etc/passwd"]})[1]
+        self.assertEqual(result["deleted"], [])
         self.assertTrue(os.path.exists(secret))
-        self.assertEqual(self.call("/api/report/delete", "POST", {"name": "UVT_ok.md"})[0], 200)
+        self.assertEqual(self.call("/api/reports/delete", "POST", {"names": ["UVT_ok.md"]})[1]["deleted"], ["UVT_ok.md"])
         self.assertEqual(self.call("/api/reports")[1]["reports"], [])
+        self.assertEqual(self.call("/api/report/meta", "POST", {"name": "../secret.md", "notes": "x"})[0], 400)
+        self.assertEqual(self.call("/api/reports/zip", "POST", {"names": ["../secret.md"]})[0], 400)
 
     def test_upload_sanitises_the_filename(self):
         status, body, _ = self.call("/api/upload", "POST", raw=b"video-bytes", headers={"X-Filename": "..%2F..%2Fevil%20name.mp4"})
@@ -485,6 +488,18 @@ class WebUiTests(MockedCase):
         self.assertEqual(self.call("/api/job?since=%d" % job["next"])[1]["log"], [])
         markdown = self.call("/api/report?name=" + job["result"]["report"])[1]["markdown"]
         self.assertIn("## 1. Shareable Debunk", markdown)
+        dash = job["dash"]
+        self.assertEqual(dash["status"], "complete")
+        states = {phase["id"]: phase["state"] for phase in dash["phases"]}
+        self.assertEqual(states["source"], "done")
+        self.assertEqual(states["transcribe"], "done")
+        self.assertEqual(states["report"], "done")
+        self.assertIn(states["research"], ("done", "warn"))
+        self.assertGreater(dash["stats"]["claims_found"], 0)
+        self.assertEqual(len(dash["claims"]), dash["stats"]["claims_total"])
+        self.assertTrue(dash["engines"]["models"])
+        self.assertEqual(dash["timers"], [])
+        self.assertIsNotNone(dash["ended"])
 
     def test_long_job_logs_keep_streaming(self):
         with self.web_state.lock:
@@ -509,6 +524,138 @@ class WebUiTests(MockedCase):
         worker.join(60)
         self.assertFalse(worker.is_alive())
         self.assertEqual([name for name in os.listdir(env.temp_root()) if name.startswith("job_")], [])
+
+    def test_cancel_stops_a_running_check(self):
+        from uvt import progress
+
+        settings_mod.save(helpers.make_settings(self.state, research_mode="none"))
+        gate = threading.Event()
+        original = pipeline.media.get_audio
+
+        def slow_audio(source, job_dir):
+            gate.wait(10)
+            return original(source, job_dir)
+
+        pipeline.media.get_audio = slow_audio
+        self.addCleanup(lambda: setattr(pipeline.media, "get_audio", original))
+        self.assertEqual(self.call("/api/job/cancel", "POST", {})[0], 409)          # nothing running yet
+        self.call("/api/jobs", "POST", {"source": "https://youtu.be/abc", "provider": "deepseek"})
+        self.assertEqual(self.call("/api/job/cancel", "POST", {})[0], 200)
+        self.assertTrue(self.call("/api/job")[1]["dash"]["cancel_requested"])
+        gate.set()
+        self.web_state.worker.join(60)
+        job = self.call("/api/job")[1]
+        self.assertEqual((job["result"]["status"], job["result"]["exit_code"]), ("cancelled", 130))
+        self.assertEqual(job["dash"]["status"], "cancelled")
+        self.assertFalse(progress.cancel_requested())                                # disarmed for the next job
+
+    def _reports(self, count=3):
+        folder = env.ensure_dir(env.output_dir())
+        names = []
+        words = ["alpha", "bravo", "charlie", "delta"]
+        for number in range(count):
+            name = "UVT_2026-11-1%d_000000_Video-%d.md" % (number, number)
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+                handle.write("# UVT GENERATED REPORT\n\n- **Title:** Video %d about Moderna\n- **Input URL:** https://x.test/%d\n"
+                             "\n---\n\n## 1. Shareable Debunk\n\n**OVERALL VERDICT: False**\n\nShare me %d.\n\n"
+                             "## 3. Claim-by-Claim Findings\n\n### Claim 1 (0:00)\n\n- **Verdict:** FALSE\n- **Claim:** Pigs fly %s\n\n"
+                             "### Claim 2 (0:10)\n\n- **Verdict:** TRUE\n- **Claim:** Water is wet\n\n## 9. Full Video Transcript\n\nwords\n"
+                             % (number, number, number, words[number]))
+            os.utime(os.path.join(folder, name), (1000 + number, 1000 + number))
+            names.append(name)
+        return names
+
+    def test_library_notes_tags_pin_lock_and_search(self):
+        names = self._reports()
+        meta = self.call("/api/report/meta", "POST", {"name": names[0], "notes": "Ran it for Sam", "tags": "#Work, client-A #work"})[1]["meta"]
+        self.assertEqual(meta["tags"], ["work", "client-a"])
+        self.call("/api/report/meta", "POST", {"name": names[0], "pinned": True})
+        listing = self.call("/api/reports")[1]
+        self.assertEqual([row["name"] for row in listing["reports"]][0], names[0])          # pinned first despite being oldest
+        self.assertEqual(listing["reports"][0]["verdict"], "False")
+        self.assertEqual(listing["reports"][0]["claims"], 2)
+        self.assertEqual(listing["tags"][0], {"tag": "client-a", "count": 1})
+        self.assertEqual([r["name"] for r in self.call("/api/reports?q=%23work")[1]["reports"]], [names[0]])
+        self.assertEqual([r["name"] for r in self.call("/api/reports?q=sam")[1]["reports"]], [names[0]])
+        self.assertEqual([r["name"] for r in self.call("/api/reports?q=pigs+charlie")[1]["reports"]], [names[2]])   # claim text
+        self.assertEqual(self.call("/api/reports?q=%22share+me+1.%22")[1]["reports"], [])
+        self.assertEqual([r["name"] for r in self.call("/api/reports?q=%22share+me+1.%22&full=1")[1]["reports"]], [names[1]])
+        self.assertEqual(len(self.call("/api/reports?pinned=1")[1]["reports"]), 1)
+        report = self.call("/api/report?name=" + names[0])[1]
+        kinds = {section["id"]: section for section in report["sections"]}
+        self.assertEqual(kinds["claim-2"]["verdict"], "TRUE")
+        self.assertIn("Share me 0.", kinds["s1"]["text"])
+        self.assertNotIn("**", kinds["s1"]["text"])
+        self.assertEqual(report["meta"]["notes"], "Ran it for Sam")
+
+    def test_locked_reports_survive_delete_all_and_trash_restores(self):
+        names = self._reports()
+        self.call("/api/report/meta", "POST", {"name": names[1], "locked": True})
+        result = self.call("/api/reports/delete", "POST", {"all": True})[1]
+        self.assertEqual(sorted(result["deleted"]), sorted([names[0], names[2]]))
+        self.assertEqual(result["locked"], [names[1]])
+        self.assertEqual([r["name"] for r in self.call("/api/reports")[1]["reports"]], [names[1]])
+        trash = self.call("/api/trash")[1]["items"]
+        self.assertEqual(len(trash), 2)
+        self.assertEqual(trash[0]["days_left"], 30)
+        restored = self.call("/api/reports/restore", "POST", {"batch": result["batch"]})[1]["restored"]
+        self.assertEqual(sorted(restored), sorted([names[0], names[2]]))
+        self.assertEqual(self.call("/api/trash")[1]["items"], [])
+        self.call("/api/report/meta", "POST", {"name": names[1], "locked": False})
+        self.call("/api/reports/delete", "POST", {"names": [names[1]]})
+        from uvt import library
+
+        self.assertEqual(library.purge_trash(now=time.time() + 31 * 86400), 1)               # 30-day expiry
+        self.assertEqual(self.call("/api/trash")[1]["items"], [])
+
+    def test_zip_reports_and_diagnostics_never_contain_keys(self):
+        import io
+        import zipfile
+
+        names = self._reports(2)
+        env.ensure_dir(os.path.dirname(env.log_file()))
+        with open(env.log_file(), "a", encoding="utf-8") as handle:
+            handle.write("GET https://api.test/x?key=AIzaSyA1234567890abcdefghijk&q=1\n")
+        status, data, headers = self.call("/api/reports/zip", "POST", {"names": names})
+        self.assertEqual(status, 200)
+        self.assertIn("UVT_reports_", headers.get("Content-Disposition"))
+        files = zipfile.ZipFile(io.BytesIO(data)).namelist()
+        self.assertEqual(sorted(files), sorted(["reports/" + name for name in names] + ["reports/notes-and-tags.json"]))
+        data = self.call("/api/reports/zip", "POST", {"names": names[:1], "diagnostics": True})[1]
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        self.assertIn("diagnostics/uvt.log", archive.namelist())
+        everything = b"".join(archive.read(name) for name in archive.namelist())
+        self.assertNotIn(b"AIzaSyA1234567890", everything)
+        self.assertIn(b"[redacted]", everything)
+        self.assertNotIn(b"keys", b" ".join(name.encode() for name in archive.namelist()))
+        self.assertEqual(self.call("/api/reports/zip", "POST", {"names": []})[0], 400)
+
+    def test_holds_can_be_listed_and_cleared_one_by_one(self):
+        from uvt import health
+
+        health.mark("model:gemini:models/gemini-3.7-flash", 600, "timed out")
+        health.mark("backend:duckduckgo", 600, "rate limit")
+        holds = self.call("/api/holds")[1]["holds"]
+        self.assertEqual({(h["kind"], h["name"]) for h in holds}, {("Model", "gemini-3.7-flash"), ("Search backend", "duckduckgo")})
+        self.assertEqual(self.call("/api/holds/clear", "POST", {"keys": ["backend:duckduckgo"]})[1]["cleared"], 1)
+        self.assertEqual(len(self.call("/api/holds")[1]["holds"]), 1)
+        self.assertEqual(self.call("/api/holds/clear", "POST", {"all": True})[1]["cleared"], 1)
+
+    def test_key_test_reports_success_without_revealing_the_key(self):
+        settings_mod.save(helpers.make_settings(self.state))
+        status, body, _ = self.call("/api/keys/test", "POST", {"name": "deepseek"})
+        self.assertEqual(status, 200)
+        self.assertTrue(body["ok"], body)
+        self.assertNotIn("k", body["message"].split())
+        self.assertEqual(self.call("/api/keys/test", "POST", {"name": "brave"})[0], 400)       # nothing saved
+
+    def test_update_without_a_recorded_checkout_explains_itself(self):
+        info = self.call("/api/update")[1]
+        self.assertEqual(info["source_dir"], "")
+        self.assertEqual(info["version"], __version__)
+        status, body, _ = self.call("/api/update/check", "POST", {})
+        self.assertEqual(status, 400)
+        self.assertIn("install.sh", body["error"])
 
     def test_locked_keystore_is_reported(self):
         self.web_state.keystore = None

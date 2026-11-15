@@ -206,7 +206,9 @@ install_deps() {
 # Copy the app into place.
 install_app() {
     run mkdir -p "$INSTALL_DIR"
-    run cp "$SCRIPT_DIR/dist/uvt.pyz" "$INSTALL_DIR/uvt.pyz"
+    # Copy then rename: a running copy of UVT (the web interface) keeps reading its old file safely.
+    run cp "$SCRIPT_DIR/dist/uvt.pyz" "$INSTALL_DIR/uvt.pyz.new"
+    run mv -f "$INSTALL_DIR/uvt.pyz.new" "$INSTALL_DIR/uvt.pyz"
     if [[ "$DRY_RUN" -eq 0 ]]; then
         say "OK" "App installed: $INSTALL_DIR/uvt.pyz"
     fi
@@ -215,9 +217,9 @@ install_app() {
 # Create the 'uvt' command, the compatibility launcher and (on Android) the shortcuts.
 install_hooks() {
     if [[ "$FORCE_HOOKS" -eq 1 ]]; then
-        run "$PYTHON" "$INSTALL_DIR/uvt.pyz" --install --force
+        UVT_SOURCE_DIR="$SCRIPT_DIR" run "$PYTHON" "$INSTALL_DIR/uvt.pyz" --install --force
     else
-        run "$PYTHON" "$INSTALL_DIR/uvt.pyz" --install
+        UVT_SOURCE_DIR="$SCRIPT_DIR" run "$PYTHON" "$INSTALL_DIR/uvt.pyz" --install
     fi
 }
 

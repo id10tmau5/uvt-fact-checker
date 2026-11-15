@@ -207,6 +207,7 @@ function Invoke-Main {
     $installed = Install-App -Archive $archive
     $binDir = Join-Path $InstallDir 'bin'
     $env:UVT_BIN_DIR = $binDir
+    $env:UVT_SOURCE_DIR = $ScriptDir     # lets "Update UVT" in the web interface find this checkout
     Invoke-Step -Exe $runtime -Arguments @($installed, '--install')
     Add-UserPath -Folder $binDir
     Write-Result

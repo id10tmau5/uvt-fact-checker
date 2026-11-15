@@ -18,6 +18,8 @@ import threading
 import time
 import traceback
 
+from . import progress
+
 TAG_WIDTH = 11
 IN_PLACE_WIDTH = 52      # timer lines stay this short so rotating a phone does not re-wrap them
 _sinks = []
@@ -103,7 +105,12 @@ def _emit(text):
 
 
 def status(tag, message):
-    """Print one tagged status line and mirror it to listeners and the log."""
+    """Print one tagged status line and mirror it to listeners and the log.
+
+    Also a cancellation checkpoint: a job asked to stop from the web page
+    stops at its next status line.
+    """
+    progress.checkpoint()
     with _lock:
         _clear_ticker_line()
         _emit(format_status(tag, message))
@@ -217,11 +224,13 @@ class Ticker:
     def __enter__(self):
         self._start = time.time()
         status(self.tag, self.label + "...")
+        self._timer = progress.timer_start(self.label, limit=self.limit)
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
         return self
 
     def __exit__(self, *exc):
+        progress.timer_end(getattr(self, "_timer", 0))
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=2)
@@ -270,7 +279,19 @@ def countdown(tag, label, seconds):
         return
     is_tty = sys.stdout.isatty()
     deadline = time.time() + seconds
+    timer = progress.timer_start(label, deadline=deadline)
+    try:
+        _wait_until(tag, label, deadline, is_tty)
+    finally:
+        progress.timer_end(timer)
+    with _lock:
+        _clear_ticker_line()
+
+
+def _wait_until(tag, label, deadline, is_tty):
+    """Sleep until the deadline, refreshing the countdown and honouring cancel requests."""
     while True:
+        progress.checkpoint()
         left = deadline - time.time()
         if left <= 0:
             break
