@@ -344,7 +344,22 @@ def mentions_all(text, names):
     return bool(tokens) and all(words and words[-1] in found for words in tokens)
 
 
-def on_topic(passage, claim, names=()):
+def _name_pattern(name):
+    """Return a regex for a full name that tolerates possessives, plurals and hyphen/space differences."""
+    words = re.findall(r"[a-z0-9]+", str(name or "").lower())
+    if not words:
+        return None
+    return re.compile(r"(?<![a-z0-9])" + r"[\s\-]+".join(re.escape(word) for word in words) + r"(?:'?s)?(?![a-z0-9])")
+
+
+def names_found(text, names):
+    """Return how many of the names appear in full (first and last word together) in a text."""
+    lowered = str(text or "").lower().replace("\u2019", "'")
+    patterns = [pattern for pattern in (_name_pattern(name) for name in names) if pattern]
+    return sum(1 for pattern in patterns if pattern.search(lowered))
+
+
+def on_topic(passage, claim, names=(), min_topic=1):
     """Return True when one passage is about what a claim asserts, not just about who it names.
 
     The passage must share enough keywords with the claim, and at least one
@@ -358,7 +373,7 @@ def on_topic(passage, claim, names=()):
         return False
     name_words = set(keywords(" ".join(str(name or "") for name in names)))
     topic_words = {word for word in words if word not in name_words and not word.isdigit()}
-    return not topic_words or any(word in found for word in topic_words)
+    return not topic_words or sum(1 for word in topic_words if word in found) >= min(min_topic, len(topic_words))
 
 
 def is_entity_page(title, entities):

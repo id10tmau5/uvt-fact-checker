@@ -681,7 +681,7 @@ class SeventhDeviceRunTests(EngineCase):
         self.assertIn("quota", health.cooling("search:gemini"))
         engine, _ = self.engine("gemini")
         self.assertNotEqual(engine.mode, "native")
-        self.assertTrue(any("Skipping Google / Gemini web search until" in message for _, message in self.lines))
+        self.assertTrue(any("web search was skipped until" in warning for warning in engine.warnings))   # becomes a report note
 
     def test_a_bot_check_skips_duckduckgo_in_the_next_run(self):
         from uvt import health
@@ -695,6 +695,58 @@ class SeventhDeviceRunTests(EngineCase):
 
     def test_summary_bullets_must_agree_with_verdicts(self):
         self.assertIn("never call a TRUE or MOSTLY TRUE claim false", research.SYNTH_SYSTEM)
+
+
+class EighthDeviceRunTests(EngineCase):
+    """Report accuracy after the eighth to tenth device runs."""
+
+    SEGMENTS = [{"start": 0.0, "text": "Guess who the first CEO of Moderna was?"},
+                {"start": 34.0, "text": "George Soros rebranded the company."},
+                {"start": 52.4, "text": "take one wild guess who the primary stockholder of Moderna was until his death?"}]
+
+    def test_timestamps_come_from_whisper_segments(self):
+        self.assertEqual(research.locate_quote(self.SEGMENTS, "the primary stockholder of Moderna was until his death"), 52.4)
+        self.assertIsNone(research.locate_quote(self.SEGMENTS, "words that are not there at all"))
+        self.assertIsNone(research.locate_quote([], "the primary stockholder"))
+
+    def test_same_quote_same_subject_is_one_claim_but_split_claims_survive(self):
+        quote = "Gisellein Maxwell, her sister is a Bell Maxwell, owns the company that puts out Amber Alerts."
+        a = research.normalise_claim({"claim": "Ghislaine Maxwell's sister owns the company that produces Amber Alerts", "quote": quote})
+        b = research.normalise_claim({"claim": "Ghislaine Maxwell's sister is Isabelle Maxwell and owns the company that puts out Amber Alerts", "quote": quote})
+        self.assertEqual(len(research.dedupe_claims([a, b])), 1)
+        both = "Their father owned the textbook company and was the founder of Pergamon Press."
+        c = research.normalise_claim({"claim": "Robert Maxwell owned the company that made children's textbooks", "quote": both})
+        d = research.normalise_claim({"claim": "Robert Maxwell founded Pergamon Press", "quote": both})
+        self.assertEqual(len(research.dedupe_claims([c, d])), 2)
+
+    def test_a_reply_in_another_script_is_asked_again(self):
+        self.assertTrue(research.wrong_script("Maxwell's sister owns Amber Alerts", "길레인 맥스웰의 자매인 이자벨 맥스웰"))
+        self.assertFalse(research.wrong_script("Maxwell's sister owns Amber Alerts", "False: she does not own it."))
+        self.assertFalse(research.wrong_script("Путин сказал", "Это неправда"))
+        engine, provider = self.engine("deepseek", research_mode="none")
+        replies = iter(['{"verdict": "FALSE", "confidence": "Medium", "finding": "길레인 맥스웰의 자매인 이자벨", "evidence": []}',
+                        '{"verdict": "FALSE", "confidence": "Medium", "finding": "She does not own it.", "evidence": []}'])
+        from uvt.providers import LLMResult
+        provider.generate = lambda *args, **kwargs: LLMResult(text=next(replies), model="m")
+        data, _ = engine._ask_json(research.VERDICT_SYSTEM_NONE, "claim", "claim verdict", language_of="Maxwell's sister owns Amber Alerts")
+        self.assertEqual(data["finding"], "She does not own it.")
+
+    def test_fact_checks_must_name_half_the_subjects_in_full(self):
+        self.assertEqual(websearch.names_found("Ghislaine Maxwell\u2019s sister Isabel founded Amber Alerts", ["Robert Maxwell", "Pergamon Press"]), 0)
+        self.assertEqual(websearch.names_found("Ghislaine Maxwell's sister owns the company behind Amber Alerts",
+                                               ["Ghislaine Maxwell", "Isabel Maxwell", "Amber Alert"]), 2)
+        engine, _ = self.engine("deepseek")
+        engine._page_excerpt = lambda url, claim, allow_private: ""
+        engine._factcheck_pool["https://fc.example/amber"] = {"url": "https://fc.example/amber", "title": "", "publisher": "S", "rating": "False",
+            "date": "", "claim_text": "Ghislaine Maxwell's sister Isabel founded and owns Amber Alerts"}
+        claim = {"claim": "Robert Maxwell founded Pergamon Press", "queries": [], "entities": ["Robert Maxwell", "Pergamon Press"]}
+        self.assertEqual(engine._factcheck_matches(claim), [])
+
+    def test_backend_skip_is_announced_once(self):
+        from uvt import health
+        health.mark("backend:duckduckgo", 600, "rate limit")
+        self.engine("deepseek")
+        self.assertEqual(sum(1 for _, message in self.lines if message.startswith("Skipping DuckDuckGo")), 1)
 
 
 if __name__ == "__main__":

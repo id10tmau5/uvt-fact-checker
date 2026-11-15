@@ -88,7 +88,7 @@ _VERDICT_SHAPE = (
     'Reply with ONLY a JSON object, no prose:\n{"verdict": "one of: ' + " | ".join(VERDICTS) + '", '
     '"confidence": "High | Medium | Low", "finding": "2-4 plain sentences explaining the verdict", '
     '"evidence": [{"point": "one specific supporting fact", "sources": [1, 2]}], '
-    '"context": "important missing context, or empty"}'
+    '"context": "important missing context, or empty"}\nWrite every text field in the same language as the claim.'
 )
 
 VERDICT_SYSTEM_EVIDENCE = (
@@ -249,7 +249,7 @@ def dedupe_claims(claims):
             for index, existing_key in enumerate(keys):
                 if not existing_key:
                     continue
-                if key == existing_key:
+                if key == existing_key or _same_claim(claim, kept[index]):
                     duplicate = kept[index]
                     break
                 matcher = SequenceMatcher(None, key, existing_key)
@@ -262,6 +262,63 @@ def dedupe_claims(claims):
         elif claim["importance"] > duplicate["importance"]:
             duplicate["importance"] = claim["importance"]
     return kept
+
+
+def _latin_share(text):
+    """Return the share of letters in a text that are Latin-script, or None when it has no letters."""
+    letters = [char for char in str(text or "") if char.isalpha()]
+    if not letters:
+        return None
+    return sum(1 for char in letters if ord(char) < 0x250) / len(letters)
+
+
+def wrong_script(reference, text):
+    """Return True when a reply is clearly in another script than the text it is about."""
+    expected, actual = _latin_share(reference), _latin_share(text)
+    return expected is not None and actual is not None and expected > 0.9 and actual < 0.6
+
+
+def _verdict_text(data):
+    """Return the free-text fields of a verdict reply, for the language check."""
+    points = " ".join(str(item.get("point") or "") for item in data.get("evidence") or [] if isinstance(item, dict))
+    return " ".join(str(data.get(key) or "") for key in ("finding", "context")) + " " + points
+
+
+def _content_words(text):
+    """Return the set of meaningful words in a claim, for comparing two claims."""
+    return {word for word in _norm(text).split() if len(word) > 3}
+
+
+def _same_claim(a, b):
+    """Return True when two extracted claims quote the same words and say mostly the same thing."""
+    quote_a, quote_b = _norm(a.get("quote") or ""), _norm(b.get("quote") or "")
+    if len(quote_a.split()) < 4 or quote_a != quote_b:
+        return False
+    words_a, words_b = _content_words(a["claim"]), _content_words(b["claim"])
+    return bool(words_a and words_b) and len(words_a & words_b) / len(words_a | words_b) >= 0.5
+
+
+def locate_quote(segments, quote):
+    """Return the start time (seconds) of the segment where a quote begins, or None.
+
+    Models guess timestamps loosely (an Epstein line at 0:52 was labelled 0:34);
+    Whisper's segment times are exact, so the quote is looked up in them.
+    """
+    words = _norm(quote or "").split()
+    if not segments or len(words) < 3:
+        return None
+    starts, text = [], ""
+    for segment in segments:
+        starts.append((len(text), float(segment.get("start") or 0)))
+        text += _norm(segment.get("text") or "") + " "
+    for size in (5, 4, 3):
+        for offset in range(0, max(1, len(words) - size + 1)):
+            needle = " ".join(words[offset:offset + size])
+            position = text.find(needle)
+            if position >= 0:
+                begin = [start for char, start in starts if char <= position]
+                return begin[-1] if begin else None
+    return None
 
 
 def _clean_timestamp(value):
@@ -394,21 +451,26 @@ class ResearchEngine:
 
     def _usable_backends(self):
         """Return the configured search backends, minus ones that refused service in a recent run."""
+        if getattr(self, "_usable", None) is not None:
+            return list(self._usable)
         backends = websearch.available_backends(self.settings, self.keystore)
         usable = [b for b in backends if not health.cooling("backend:" + b)]
         for backend in backends:
             if backend not in usable:
                 console.status("SEARCH", "Skipping %s until %s (%s)." % (
                     MODE_LABELS[backend], health.until("backend:" + backend), health.cooling("backend:" + backend)))
-        return usable or backends
+        self._usable = usable or backends
+        return list(self._usable)
 
     def _choose_mode(self, requested):
         """Pick where live evidence comes from."""
         backends = self._usable_backends()
         if requested in ("auto", "native") and self.provider.native_search and health.cooling("search:" + self.provider.id):
             # The key's search allowance ran out recently; asking again would cost two failed calls per run.
-            console.status("RESEARCH", "Skipping %s web search until %s (%s)." % (
-                self.provider.label, health.until("search:" + self.provider.id), health.cooling("search:" + self.provider.id)))
+            # Recorded as a report note (printed when the run starts) so the report says why search was not used.
+            self.warnings.append("%s web search was skipped until %s: %s in a recent run. Used %s instead." % (
+                self.provider.label, health.until("search:" + self.provider.id),
+                health.cooling("search:" + self.provider.id), MODE_LABELS[backends[0]]))
             return backends[0]
         if requested == "auto":
             if self.provider.native_search:
@@ -423,7 +485,7 @@ class ResearchEngine:
         return requested
 
     # -- shared helpers ----------------------------------------------------
-    def _ask_json(self, system, user, purpose, web_search=False):
+    def _ask_json(self, system, user, purpose, web_search=False, language_of=None):
         """Ask the model for a JSON object; retry once with more room if the reply is cut off or unparseable.
 
         Returns (data or None, LLMResult). A None means the model answered but
@@ -437,6 +499,14 @@ class ResearchEngine:
             console.warn("The %s reply %s; asking once more with a larger limit." % (purpose, reason))
             result = self.provider.generate(system, user, web_search=web_search, purpose=purpose, max_tokens=8192)
             data = parse_json_block(result.text)
+        if data is not None and language_of and wrong_script(language_of, _verdict_text(data)):
+            # Small models occasionally switch language mid-report (a Korean finding for an English claim).
+            console.warn("The %s reply was not in the claim's language; asking once more." % purpose)
+            retry_user = user + "\n\nWrite every text field in the same language as the claim."
+            retry = self.provider.generate(system, retry_user, web_search=web_search, purpose=purpose)
+            again = parse_json_block(retry.text)
+            if again is not None and not wrong_script(language_of, _verdict_text(again)):
+                return again, retry
         return data, result
 
     def _warn(self, message):
@@ -476,6 +546,10 @@ class ResearchEngine:
             raise last_failure or AllModelsFailed("The model did not return usable claim data for any part of the transcript.")
         self.failed_chunks = failures
         claims = dedupe_claims(claims)
+        for claim in claims:
+            start = locate_quote(segments, claim["quote"])
+            if start is not None:
+                claim["timestamp"] = "%d:%02d" % divmod(int(start), 60)
         claims.sort(key=lambda item: (item["verifiable"], item["importance"]), reverse=True)
         console.ok("Found %d distinct claims in the transcript." % len(claims))
         return claims, summaries
@@ -565,6 +639,10 @@ class ResearchEngine:
             text = "%s %s" % (match["claim_text"], match["title"])
             score = websearch.relevance(text, claim["claim"])
             # A fact check is a candidate when it shares enough of the claim's words, or names everyone in it.
+            # ...and it must name at least half of the claim's subjects in full: a fact check about Isabel
+            # Maxwell and Amber Alerts shares "Maxwell" and "founded" with a claim about Pergamon Press.
+            if names and websearch.names_found(text, names) * 2 < len(names):
+                continue
             if score >= needed or (len(names) >= 2 and websearch.mentions_all(text, names)):
                 candidates.append((score, order, match, websearch.on_topic(text, claim["claim"], names)))
         unsure = [item[2]["url"] for item in candidates if not item[3]]
@@ -636,8 +714,11 @@ class ResearchEngine:
         for row in rows:
             # Judged passage by passage: a long page mentions almost every word somewhere.
             passages = ["%s %s" % (row.get("title") or "", row.get("snippet") or "")] + (row.get("excerpt") or "").split(websearch.EXCERPT_JOIN)
+            # A page whose title names none of the claim's subjects (found through a name search, e.g. the prison
+            # someone is held in) has to address at least two of the claim's subject words to count.
+            strict = backend == "wikipedia" and entities and not websearch.names_found(row.get("title") or "", entities)
             if websearch.is_entity_page(row.get("title"), entities) or any(
-                    websearch.on_topic(passage, claim["claim"], entities) for passage in passages):
+                    websearch.on_topic(passage, claim["claim"], entities, min_topic=2 if strict else 1) for passage in passages):
                 kept.append(row)
         if len(kept) < len(rows):
             console.debug("Dropped %d off-topic search result(s)." % (len(rows) - len(kept)))
@@ -731,7 +812,7 @@ class ResearchEngine:
             if sources:
                 native_user += "\n\nPublished fact checks already found:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources)
             try:
-                data, result = self._ask_json(VERDICT_SYSTEM_NATIVE, native_user, "claim research", web_search=True)
+                data, result = self._ask_json(VERDICT_SYSTEM_NATIVE, native_user, "claim research", web_search=True, language_of=claim["claim"])
                 for cite in result.citations[:MAX_NATIVE_SOURCES]:
                     if cite["url"] not in seen:
                         seen.add(cite["url"])
@@ -769,14 +850,14 @@ class ResearchEngine:
             sources = sources[: MAX_SOURCES_PER_CLAIM + len(matches)]
             if sources:
                 evidence_user = user + "\n\nEvidence:\n<evidence>\n%s\n</evidence>" % self._evidence_block(sources)
-                data, result = self._ask_json(VERDICT_SYSTEM_EVIDENCE, evidence_user, "claim verdict")
+                data, result = self._ask_json(VERDICT_SYSTEM_EVIDENCE, evidence_user, "claim verdict", language_of=claim["claim"])
             else:
                 # Nothing could be retrieved. An honest, clearly labelled answer from the model's own
                 # knowledge is more useful than "unverifiable" for every claim.
                 used_mode = "none"
-                data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict")
+                data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict", language_of=claim["claim"])
         elif result is None:
-            data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict")
+            data, result = self._ask_json(VERDICT_SYSTEM_NONE, user, "claim verdict", language_of=claim["claim"])
         if used_mode == "none":
             self._note_used("model knowledge (no live sources)")
 
