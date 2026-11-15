@@ -810,5 +810,12 @@ class TwelfthDeviceRunTests(EngineCase):
         self.assertEqual(research.SEARCH_QUOTA_COOLDOWN, 12 * 3600)
 
 
+class ThirteenthDeviceRunTests(EngineCase):
+    def test_time_markers_are_stripped_from_quotes(self):
+        claim = research.normalise_claim({"claim": "Epstein was the primary stockholder of Moderna",
+                                          "quote": "who the primary [0:52] stockholder of Moderna was"})
+        self.assertEqual(claim["quote"], "who the primary stockholder of Moderna was")
+
+
 if __name__ == "__main__":
     unittest.main()

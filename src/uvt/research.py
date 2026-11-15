@@ -451,7 +451,8 @@ def normalise_claim(raw):
         importance = 3
     return {
         "claim": plain(text, 400),
-        "quote": plain(raw.get("quote"), 300),
+        # Time markers are UVT's own additions to the transcript, never part of what was said.
+        "quote": re.sub(r"\s*\[\d{1,3}:\d{2}(?::\d{2})?\]\s*", " ", plain(raw.get("quote"), 300)).strip(),
         "timestamp": _clean_timestamp(raw.get("timestamp")),
         "type": str(raw.get("type") or "other").strip().lower()[:20],
         "importance": importance,
