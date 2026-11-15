@@ -20,7 +20,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 
-from . import console, factcheck, health, net, websearch
+from . import console, factcheck, health, net, progress, websearch
 from .providers import AllModelsFailed
 
 VERDICTS = ("TRUE", "MOSTLY TRUE", "MIXED", "MISLEADING", "MISSING CONTEXT", "UNSUPPORTED", "UNVERIFIABLE", "MOSTLY FALSE", "FALSE")
@@ -372,6 +372,7 @@ def summary_from_verdicts(claims, summaries):
         "tldr": ["%s: %s" % (claim["claim"], claim.get("verdict", "?")) for claim in researched[:6]],
         "rhetoric": [],
         "content_tldr": [plain(text, 300) for text in summaries][:5],
+        "from_verdicts": True,
     }
 
 
@@ -528,6 +529,8 @@ class ResearchEngine:
             if backend not in usable:
                 console.status("SEARCH", "Skipping %s until %s (%s)." % (
                     MODE_LABELS[backend], health.until("backend:" + backend), health.cooling("backend:" + backend)))
+                progress.engine("skipped", MODE_LABELS[backend], "held until %s (%s)" % (
+                    health.until("backend:" + backend), health.cooling("backend:" + backend)))
         self._usable = usable or backends
         return list(self._usable)
 
@@ -537,6 +540,7 @@ class ResearchEngine:
         if requested in ("auto", "native") and self.provider.native_search and health.cooling("search:" + self.provider.id):
             # The key's search allowance ran out recently; asking again would cost two failed calls per run.
             # Recorded as a report note (printed when the run starts) so the report says why search was not used.
+            progress.engine("skipped", "%s web search" % self.provider.label, "held until %s" % health.until("search:" + self.provider.id))
             self.warnings.append("%s web search was skipped until %s: %s in a recent run. Used %s instead." % (
                 self.provider.label, health.until("search:" + self.provider.id),
                 health.cooling("search:" + self.provider.id), MODE_LABELS[backends[0]]))
@@ -593,6 +597,7 @@ class ResearchEngine:
         failures = 0
         last_failure = None
         for index, chunk in enumerate(chunks, start=1):
+            progress.phase("claims", progress.RUNNING, "part %d of %d" % (index, len(chunks)))
             console.status("CLAIMS", "Reading transcript part %d of %d..." % (index, len(chunks)))
             user = "Transcript part %d of %d:\n<transcript>\n%s\n</transcript>" % (index, len(chunks), untrusted(chunk))
             try:
@@ -642,6 +647,7 @@ class ResearchEngine:
             # Pointing at the exact sentences no claim quotes works better than "look again".
             user += "\n\nSentences that no listed claim quotes (check each one for a factual assertion):\n<transcript>\n%s\n</transcript>" % (
                 "\n".join("- " + untrusted(sentence) for sentence in loose))
+        progress.phase("review", progress.RUNNING, "part %d of %d%s" % (index, total, " (second look)" if second_look else ""))
         if second_look:
             console.status("CLAIMS", "Second look at part %d: sentences naming people or organisations are still unchecked..." % index)
         else:
@@ -664,6 +670,7 @@ class ResearchEngine:
         """Remember an evidence source that actually contributed to this run."""
         if label not in self._used:
             self._used.append(label)
+            progress.engine("evidence", label)
 
     def _factcheck_queries(self, claim):
         """Return the lookups worth trying for one claim, most specific first."""
@@ -699,11 +706,15 @@ class ResearchEngine:
         Pooling the matches lets each claim use every relevant article.
         """
         if not claims or not self.keystore.get("google_factcheck"):
+            progress.phase("factchecks", progress.SKIPPED, "no Google Fact Check key" if claims else "no claims")
             return
+        progress.phase("factchecks", progress.RUNNING)
         with console.Ticker("FACTS", "Checking %d claims against published fact checks" % len(claims)):
             for claim in claims:
                 self._factcheck_lookup(claim)
         console.status("FACTS", "%d published fact check(s) found for this video's claims." % len(self._factcheck_pool))
+        progress.stat(factchecks=len(self._factcheck_pool))
+        progress.phase("factchecks", progress.DONE, "%d found" % len(self._factcheck_pool))
 
     def _factcheck_matches(self, claim):
         """Return the pooled fact checks that are about this claim, best match first."""
@@ -827,6 +838,7 @@ class ResearchEngine:
                         continue
                     # Do not knock on a closed door for every remaining claim (bot checks, bad keys, outages).
                     self._dead_backends.add(backend)
+                    progress.engine("skipped", MODE_LABELS[backend], "failed this run")
                     if isinstance(exc, net.ApiError) and exc.kind in (net.RATE_LIMIT, net.AUTH, net.BLOCKED):
                         # Bot checks, rejected keys and rate limits outlast one run: do not ask again for a while.
                         health.mark("backend:" + backend, BACKEND_COOLDOWN, exc.kind.replace("_", " "))
@@ -993,6 +1005,13 @@ class ResearchEngine:
 
     # -- orchestration -----------------------------------------------------
     @staticmethod
+    def _report_claim(claim, chosen):
+        """Send one finished claim and the running source count to the dashboard."""
+        progress.claim_result(claim)
+        urls = {source["url"] for item in chosen for source in item.get("sources") or []}
+        progress.stat(sources=len(urls))
+
+    @staticmethod
     def _mark_failed(claim, finding):
         """Record that a claim could not be researched."""
         claim.update({"verdict": "UNVERIFIABLE", "confidence": "Low", "evidence": [], "context": "", "finding": finding,
@@ -1003,14 +1022,19 @@ class ResearchEngine:
         for warning in self.warnings:
             console.warn(warning)
         console.status("RESEARCH", "Evidence source: %s" % MODE_LABELS[self.mode])
+        progress.engine("planned_evidence", MODE_LABELS[self.mode])
+        progress.phase("claims", progress.RUNNING)
         claims, summaries = self.extract_claims(transcript, segments)
         max_claims = int(self.settings.get("max_claims") or 8)
         chosen = [c for c in claims if c["verifiable"]][:max_claims]
         skipped = [c for c in claims if c not in chosen]
+        progress.stat(claims_found=len(claims), claims_total=len(chosen), claims_skipped=len(skipped))
+        progress.phase("claims", progress.WARN if self.failed_chunks else progress.DONE, "%d found" % len(claims))
         if skipped:
             console.status("RESEARCH", "Researching the %d most important of %d claims (limit: max_claims=%d)." % (
                 len(chosen), len(claims), max_claims))
         self.prefetch_factchecks(chosen)
+        progress.phase("research", progress.RUNNING)
         failed = 0
         consecutive = 0
         for number, claim in enumerate(chosen, start=1):
@@ -1020,12 +1044,14 @@ class ResearchEngine:
                 self._mark_failed(claim, "This claim was not researched because the AI provider stopped responding.")
                 failed += 1
                 continue
+            progress.phase("research", progress.RUNNING, "Claim %d of %d" % (number, len(chosen)))
             console.status("RESEARCH", "Claim %d of %d: %s" % (number, len(chosen), claim["claim"]))
             try:
                 self.research_claim(claim)
                 consecutive = 0
                 console.ok("Claim %d: %s (%s confidence, %d sources)." % (
                     number, claim["verdict"], claim["confidence"], len(claim["sources"])))
+                self._report_claim(claim, chosen)
                 continue
             except net.ApiError as exc:
                 if exc.kind == net.AUTH:
@@ -1041,7 +1067,11 @@ class ResearchEngine:
             failed += 1
             self._mark_failed(claim, "This claim could not be researched (%s)." % reason)
             self._warn("Claim %d could not be researched (%s)." % (number, reason))
+            self._report_claim(claim, chosen)
+        progress.phase("research", progress.WARN if failed else progress.DONE,
+                       "%d of %d researched" % (len(chosen) - failed, len(chosen)))
         synthesis = {}
+        progress.phase("summary", progress.RUNNING)
         if consecutive >= MAX_CONSECUTIVE_FAILURES:
             self._warn("The overall summary was not written because the AI provider stopped responding.")
         else:
@@ -1055,6 +1085,7 @@ class ResearchEngine:
                 self._warn("The overall summary could not be written (%s)." % (getattr(exc, "last_error", None) or exc))
         if self.failed_chunks:
             self._warn("%d part(s) of the transcript could not be analysed for claims." % self.failed_chunks)
+        progress.phase("summary", progress.DONE if synthesis and not synthesis.get("from_verdicts") else progress.WARN)
         return {
             "mode": self.mode,
             "mode_label": " + ".join(self._used) or MODE_LABELS[self.mode],

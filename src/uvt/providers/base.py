@@ -15,7 +15,7 @@
 import re
 import time
 
-from .. import console, health, net
+from .. import console, health, net, progress
 
 BACKOFF_SECONDS = (5, 15, 30)
 MAX_ATTEMPTS_PER_MODEL = 3
@@ -249,11 +249,13 @@ class Provider:
                         self._cooled.discard(model)
                         health.forget(self._health_key(model))      # it recovered: no reason to hold it back next time
                     console.ok("Response received from %s." % model)
+                    progress.engine("model", model.replace("models/", ""))
                     return result
                 except net.ApiError as exc:
                     last_error = exc
                     errors.append(exc)
                     self._record(model, exc.short())
+                    progress.engine("fallback", model.replace("models/", ""), exc.short())
                     if exc.kind in (net.AUTH, net.BLOCKED):
                         raise
                     # A request that hung until the timeout already cost minutes: try another model, not the same one.

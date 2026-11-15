@@ -16,8 +16,8 @@ import os
 import shutil
 import time
 
-from . import console, env, media, net, notify, providers, report, settings as settings_mod, transcribe
-from .exitcodes import EXIT_OK, EXIT_PARTIAL, EXIT_SOURCE, EXIT_TRANSCRIBE
+from . import console, env, media, net, notify, progress, providers, report, settings as settings_mod, transcribe
+from .exitcodes import EXIT_INTERRUPTED, EXIT_OK, EXIT_PARTIAL, EXIT_SOURCE, EXIT_TRANSCRIBE
 from .research import MODE_LABELS, ResearchEngine
 
 
@@ -127,22 +127,37 @@ def run_job(options, settings, keystore):
     try:
         media.clean_stale_jobs()
         console.section("Source")
+        progress.phase("source", progress.RUNNING)
         try:
             job_dir = media.new_job_dir()
             audio_path, provenance = media.get_audio(options.source, job_dir)
         except media.SourceError as exc:
+            progress.phase("source", progress.FAILED, str(exc)[:200])
             return _fail(EXIT_SOURCE, "UVT Failed", str(exc))
+        progress.stat(title=provenance.get("title") or "", duration=provenance.get("duration") or "")
+        progress.phase("source", progress.DONE, provenance.get("uploader") or "")
 
         console.section("Transcription")
+        progress.phase("transcribe", progress.RUNNING, "Whisper %s" % options.whisper_model)
         try:
             spoken = transcribe.transcribe(audio_path, options.whisper_model, options.language, int(settings.get("threads") or 0))
         except transcribe.TranscriptionError as exc:
+            progress.phase("transcribe", progress.FAILED, str(exc)[:200])
             return _fail(EXIT_TRANSCRIBE, "UVT Failed", str(exc))
+        words = len(spoken["text"].split())
+        progress.stat(words=words)
+        progress.phase("transcribe", progress.DONE, "%d words, language %s" % (words, spoken.get("language") or "?"))
 
         research, audit, mode_label, failure_note = None, {}, "", ""
-        if options.provider_id != "none":
+        if options.provider_id == "none":
+            for name in ("claims", "review", "factchecks", "research", "summary"):
+                progress.phase(name, progress.SKIPPED, "no AI provider")
+        else:
             console.section("Fact-check research")
             research, audit, mode_label, failure_note = run_analysis(options, settings, keystore, spoken["text"], spoken["segments"])
+            if research is None:
+                for name in ("claims", "review", "factchecks", "research", "summary"):
+                    progress.phase(name, progress.FAILED, "analysis did not run")
         analysis_failed = options.provider_id != "none" and research is None
         # Some claims or the summary failed: the report is useful but must not be called complete.
         analysis_incomplete = research is not None and bool(research.get("incomplete"))
@@ -163,6 +178,7 @@ def run_job(options, settings, keystore):
             "language": spoken["language"],
             "status": status,
         }
+        progress.phase("report", progress.RUNNING)
         console.status("REPORT", "Assembling the report...")
         text = report.build_report(meta, research, spoken["text"], spoken["segments"], failure_note)
         path = save_report(text, provenance.get("title"))
@@ -178,11 +194,16 @@ def run_job(options, settings, keystore):
             title, body, code = "UVT Partial Success", "Report saved, but parts of the analysis failed: %s" % name, EXIT_PARTIAL
         else:
             title, body, code = "UVT Complete", "Report saved: %s" % name, EXIT_OK
+        progress.phase("report", progress.DONE if code == EXIT_OK else progress.WARN, name)
         notify.notify(title, body, exported or path)
         console.status("DONE", "%s in %s." % (title, console.format_elapsed(time.time() - started)))
         if options.auto_open:
             notify.open_report(exported or path, share=env.IS_TERMUX)
         return JobResult(code, status, body, path, exported)
+    except progress.Cancelled:
+        progress.disarm()          # the clean-up below prints status lines; they must not raise again
+        console.warn("The check was cancelled.")
+        return JobResult(EXIT_INTERRUPTED, "cancelled", "The check was cancelled.")
     finally:
         media.remove_job_dir(job_dir)
         if locked:

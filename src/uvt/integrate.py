@@ -264,6 +264,9 @@ def write_termux_hooks(launcher, force=False):
 def install(force=False):
     """Run every integration step for this platform. Return 0 on success."""
     console.section("UVT Install")
+    from . import updater
+
+    updater.record_install()          # remembers the git checkout for "Update UVT" in the web interface
     launcher = write_launcher()
     console.ok("Command installed: %s" % launcher)
     stub, backup = write_compat_stub()

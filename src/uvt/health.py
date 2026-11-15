@@ -90,6 +90,35 @@ def forget(key):
             _save(entries)
 
 
+def entries():
+    """Return every active hold for display: kind, provider/backend, model, reason and expiry."""
+    with _LOCK:
+        data = _load()
+    rows = []
+    for key, value in sorted(data.items(), key=lambda item: item[1]["until"]):
+        parts = key.split(":", 2)
+        kind = parts[0]
+        rows.append({
+            "key": key,
+            "kind": {"model": "Model", "search": "Provider web search", "backend": "Search backend"}.get(kind, kind),
+            "provider": parts[1] if len(parts) > 1 else "",
+            "name": parts[2].replace("models/", "") if len(parts) > 2 else (parts[1] if len(parts) > 1 else key),
+            "reason": value.get("reason", ""),
+            "until": value["until"],
+        })
+    return rows
+
+
+def forget_many(keys):
+    """Drop several entries at once. Returns how many were removed."""
+    with _LOCK:
+        data = _load()
+        removed = [key for key in keys if data.pop(key, None) is not None]
+        if removed:
+            _save(data)
+    return len(removed)
+
+
 def clear():
     """Forget every recent failure. Returns True when there was anything to forget."""
     with _LOCK:
