@@ -146,6 +146,12 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - Reloading the web page after Stop (from the notification or the page) showed the browser's "can't be reached"
   error. The page shell is now cached by a service worker, so a reload shows UVT's "not running" screen, and an open
   tab reconnects by itself as soon as the web interface starts again. Open connections are closed on stop.
+- Starting the web interface again after Stop needed the widget. A background web interface now stops to a small
+  standby listener: the page shows **Start UVT** and **Shut down completely**, and the notification changes to
+  *stopped* with **Start** and **Shut down**. The running notification gained **Shut down**; after a full shut down a
+  dismissable *off* notification keeps a **Start** button. New `uvt --gui --stop --standby`; `--stop` alone shuts down
+  completely. System tab: **Shut down completely** and **Rebuild / Clear offline copy** (Clear also on the
+  "not running" screen).
 
 ### Security
 

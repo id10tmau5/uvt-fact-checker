@@ -734,15 +734,63 @@ class WebSessionTests(helpers.IsolatedCase):
         self.assertEqual(webui.load_session(), {"token": body["token"]})                 # token kept for the next start
         self.assertEqual(webui.stop_running(), 0)                                        # nothing running: still fine
 
+    def test_stop_to_standby_then_start_and_shut_down(self):
+        port = self.free_port()
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
+        self.addCleanup(webui.stop_running)
+        first = webui.running_session()
+        self.assertFalse(first["standby"])
+        self.assertEqual(webui.stop_running(standby=True), 0)
+        deadline = time.time() + 15
+        session = None
+        while time.time() < deadline:
+            session = webui.running_session()
+            if session and session["standby"]:
+                break
+            time.sleep(0.2)
+        self.assertTrue(session and session["standby"], "the standby listener did not answer")
+        self.assertEqual(session["pid"], first["pid"])                                   # same process, replaced in place
+        self.assertEqual(stat.S_IMODE(os.stat(webui._session_path()).st_mode), 0o600)
+        # the standby serves the page (so a reload works even without the offline copy) and says "stopped" for the rest
+        status, body = webui._local_call(session, "/api/state")
+        self.assertEqual((status, body.get("standby")), (503, True))
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://127.0.0.1:%d/" % port, timeout=5) as page:
+            html = page.read().decode("utf-8")
+        self.assertIn("UVT Fact Checker", html)
+        self.assertNotIn("__UVT_NONCE__", html)
+        self.assertEqual(webui._local_call(dict(session, token="wrong"), "/api/standby/start", "POST")[0], 401)
+        self.assertEqual(webui.stop_running(standby=True), 0)                            # already standing by: harmless
+        # Start (the page button, the notification, the widget) brings the full interface back with the same token
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
+        woken = webui.running_session()
+        self.assertFalse(woken["standby"])
+        self.assertEqual((woken["pid"], woken["token"]), (first["pid"], first["token"]))
+        self.assertEqual(webui._local_call(woken, "/api/state")[0], 200)
+        # Shut down completely, from the full interface and from standby
+        for to_standby_first in (False, True):
+            if to_standby_first:
+                self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
+                webui.stop_running(standby=True)
+                deadline = time.time() + 15
+                while time.time() < deadline and not (webui.running_session() or {}).get("standby"):
+                    time.sleep(0.2)
+            self.assertEqual(webui.stop_running(), 0)
+            deadline = time.time() + 15
+            while time.time() < deadline and webui.running_session():
+                time.sleep(0.2)
+            self.assertIsNone(webui.running_session())
+            self.assertEqual(webui.load_session(), {"token": first["token"]})
+
     def test_cli_flags(self):
         calls = []
         original_stop, original_bg = webui.stop_running, webui.start_background
-        webui.stop_running = lambda: calls.append("stop") or 0
+        webui.stop_running = lambda standby=False: calls.append(("stop", standby)) or 0
         webui.start_background = lambda host, port, open_browser=True: calls.append(("bg", host, port, open_browser)) or 0
         self.addCleanup(lambda: (setattr(webui, "stop_running", original_stop), setattr(webui, "start_background", original_bg)))
+        self.assertEqual(cli.main(["--gui", "--stop", "--standby"]), 0)
         self.assertEqual(cli.main(["--gui", "--stop"]), 0)
         self.assertEqual(cli.main(["--gui", "--background", "--port", "9000", "--no-browser"]), 0)
-        self.assertEqual(calls, ["stop", ("bg", "127.0.0.1", 9000, False)])
+        self.assertEqual(calls, [("stop", True), ("stop", False), ("bg", "127.0.0.1", 9000, False)])
 
 
 class IntegrateTests(helpers.IsolatedCase):

@@ -5,7 +5,8 @@
 #  Description      : Drives the web interface in a real headless browser:
 #                     page load under the Content-Security-Policy, starting a
 #                     job, live progress, opening a report, saving settings
-#                     and a hostile report that tries to inject script.
+#                     a hostile report that tries to inject script, and Stop /
+#                     Start / Shut down with the standby listener and offline copy.
 #                     Skipped automatically when Playwright or Chrome is not
 #                     installed.
 #  Requirements     : Python 3.9+, playwright (optional), Chrome/Chromium (optional)
@@ -206,6 +207,67 @@ class BrowserTests(helpers.IsolatedCase):
         self.addCleanup(again.shutdown)
         self.wait_ready()
         self.assertTrue(self.page.locator("#fatal").is_hidden())
+
+    def test_stop_keeps_a_start_button_and_offline_copy_buttons(self):
+        import socket
+        import time
+
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
+        self.addCleanup(webui.stop_running)
+        token = webui.running_session()["token"]
+        self.page.goto("http://127.0.0.1:%d/#t=%s" % (port, token))
+        self.wait_ready()
+        self.page.evaluate("() => navigator.serviceWorker.ready")
+        self.page.click(".tabs button[data-tab=system]")
+        self.page.locator("#offinfo", has_text="Registered").wait_for()
+        self.assertTrue(self.page.locator("#shutdown").is_visible())              # background mode: both buttons
+        # offline copy: rebuild, then clear
+        self.page.click("#offrebuild")
+        self.page.locator("#offmsg", has_text="rebuilt").wait_for()
+        self.page.locator("#offinfo", has_text="Saved").wait_for()
+        self.page.click("#offclear")
+        self.page.locator("#offmsg", has_text="removed").wait_for()
+        self.page.locator("#offinfo", has_text="Not registered").wait_for()
+        self.assertEqual(self.page.evaluate("() => caches.keys().then(k => k.length)"), 0)
+        self.page.click("#offrebuild")
+        self.page.locator("#offmsg", has_text="rebuilt").wait_for()
+        # Stop: the page turns into the stopped screen with Start
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.click("#stop")
+        self.page.locator("#fstart:visible").wait_for(timeout=20000)
+        self.assertEqual(self.page.inner_text("#fataltitle"), "UVT is stopped")
+        self.page.reload()                                                        # served by the standby listener itself
+        self.page.locator("#fstart:visible").wait_for(timeout=20000)
+        self.shot("9-standby")
+        self.assertTrue(webui.running_session()["standby"])
+        self.page.click("#fstart")
+        self.wait_ready()
+        self.page.locator("#fatal").wait_for(state="hidden", timeout=20000)
+        self.assertFalse(webui.running_session()["standby"])
+        # Stop from outside (the notification's Stop button) is noticed by the open page
+        self.assertEqual(webui.stop_running(standby=True), 0)
+        self.page.locator("#fstart:visible").wait_for(timeout=40000)
+        # Shut down completely from the stopped screen; a reload then shows the offline copy
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.click("#fshutdown")
+        self.page.locator("#fatalmsg", has_text="shut down").wait_for()
+        deadline = time.time() + 15
+        while time.time() < deadline and webui.running_session():
+            time.sleep(0.2)
+        self.assertIsNone(webui.running_session())
+        self.page.reload()
+        self.page.locator("#fatalmsg", has_text="not running").wait_for(timeout=15000)
+        self.assertTrue(self.page.locator("#fataloffline").is_visible())
+        self.shot("10-off")
+        # the widget (or Start in the "off" notification) brings the open tab back
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
+        self.wait_ready()
+        self.page.locator("#fatal").wait_for(state="hidden", timeout=20000)
+        self.assertEqual([e for e in self.errors if "ERR_CONNECTION_REFUSED" not in e and "503" not in e
+                          and "Failed to fetch" not in e and "ERR_FAILED" not in e], [])
 
     def test_lost_tab_reconnects_without_a_restart(self):
         self.open()

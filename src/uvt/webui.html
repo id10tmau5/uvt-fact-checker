@@ -215,11 +215,19 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 <main>
   <div id="banner" class="banner hidden"></div>
   <div id="fatal" class="card hidden">
-    <h2>Reconnect to UVT</h2>
+    <h2 id="fataltitle">Reconnect to UVT</h2>
     <p class="msg bad" id="fatalmsg" style="margin-top:0"></p>
-    <p class="small muted">This page needs the session link UVT printed. The easiest way back: tap the <b>UVT_Web_UI</b> widget or run <code>uvt --gui</code>. If the web interface is already running, that simply reopens this page with the right link; nothing is restarted.</p>
-    <label class="field" for="relink">…or paste the link (or just the part after <code>#t=</code>)</label>
-    <div class="row"><input type="text" id="relink" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 240px"><button class="btn primary" id="relinkgo">Connect</button></div>
+    <div class="row hidden" id="fatalctl">
+      <button class="btn primary" id="fstart">Start UVT</button>
+      <button class="btn danger" id="fshutdown">Shut down completely</button>
+    </div>
+    <div id="fatallink">
+      <p class="small muted">This page needs the session link UVT printed. The easiest way back: tap the <b>UVT_Web_UI</b> widget or run <code>uvt --gui</code>. If the web interface is already running, that simply reopens this page with the right link; nothing is restarted.</p>
+      <label class="field" for="relink">…or paste the link (or just the part after <code>#t=</code>)</label>
+      <div class="row"><input type="text" id="relink" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 240px"><button class="btn primary" id="relinkgo">Connect</button></div>
+    </div>
+    <p class="small muted hidden" id="fataloffline" style="margin-top:14px">Your browser keeps a copy of this page so this screen still appears while UVT is off. <button class="btn sm" id="fclearcache">Clear offline copy</button></p>
+    <div id="fatalctlmsg" class="msg"></div>
   </div>
 
   <!-- ===================== CHECK ===================== -->
@@ -430,8 +438,19 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
         <button class="btn" id="restart">Restart web interface</button>
         <button class="btn" id="rotate">New session link</button>
         <button class="btn danger" id="stop">Stop the web interface</button>
+        <button class="btn danger" id="shutdown">Shut down completely</button>
       </div>
       <div id="sessmsg" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2>Offline copy of this page</h2>
+      <p class="small muted" style="margin-top:0">Your browser keeps a copy of this page (never reports or keys), so a reload while UVT is stopped shows UVT's own screen with a Start button instead of an error page.</p>
+      <dl class="kv" id="offinfo"></dl>
+      <div class="row">
+        <button class="btn" id="offrebuild">Rebuild offline copy</button>
+        <button class="btn" id="offclear">Clear offline copy</button>
+      </div>
+      <div id="offmsg" class="msg"></div>
     </div>
   </section>
 </main>
@@ -462,7 +481,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     return fetch(path, opts).then(function (r) {
       if (raw && raw.blob && r.ok) { return r.blob().then(function (b) { return { blob: b, name: (/filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "") || [])[1] }; }); }
       return r.json().catch(function () { return {}; }).then(function (data) {
-        if (!r.ok) { throw new Error(data.error || ("Request failed (" + r.status + ")")); }
+        if (!r.ok) { var err = new Error(data.error || ("Request failed (" + r.status + ")")); err.standby = !!data.standby; throw err; }
         return data;
       });
     });
@@ -1016,11 +1035,14 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   });
 
   // ---------------------------------------------------------------- system
-  function loadSystem() { loadUpdate(); loadHolds(); loadDoctor(); loadSession(); }
+  function loadSystem() { loadUpdate(); loadHolds(); loadDoctor(); loadSession(); loadOffline(); }
   function loadSession() {
     api("/api/session").then(function (s) {
       $("sesslink").value = s.url; $("sesslink").type = "password"; $("sessshow").textContent = "Show";
       var dl = $("sessinfo"); dl.innerHTML = "";
+      canStandby = !!s.standby;
+      $("stop").textContent = canStandby ? "Stop (keep Start button)" : "Stop the web interface";
+      $("shutdown").classList.toggle("hidden", !canStandby);
       [["Mode", s.background ? "Background (no terminal; stop it here or from the notification)" : "Foreground (in a terminal)"],
        ["Running since", when(s.started)], ["Process", String(s.pid)]].concat(s.lan ? [["Other devices", "Use Copy link, then replace 127.0.0.1 with this device's address"]] : [])
         .forEach(function (x) { dl.appendChild(el("dt", "", x[0])); dl.appendChild(el("dd", "", x[1])); });
@@ -1111,47 +1133,142 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   }
   $("doctorrun").addEventListener("click", loadDoctor);
   $("diagzip").addEventListener("click", function () { download("/api/reports/zip", { names: [], diagnostics: true }).catch(function (e) { toast(e.message); }); });
-  $("stop").addEventListener("click", function () {
-    if (!confirm("Stop the web interface?")) { return; }
-    api("/api/shutdown", "POST", {}).then(function () { clearTimeout(pollTimer); showReconnect("The web interface has stopped. Start it again with the UVT_Web_UI widget or 'uvt --gui'; this page reconnects by itself. You can also close this tab.", true); })
-      .catch(function (e) { toast(e.message); });
+  var canStandby = false;
+  var MSG = {
+    standby: "Start brings it back right here (no widget needed). Shut down turns it off completely.",
+    down: "The web interface is not running. Tap the UVT_Web_UI widget (or Start in its notification), or run 'uvt --gui'; this page reconnects by itself.",
+    stopping: "Stopping…",
+    off: "UVT is shut down. Tap the UVT_Web_UI widget or Start in the notification, or run 'uvt --gui'; this page reconnects by itself."
+  };
+  function stopServer(full) {
+    var ask = full ? "Shut down the web interface completely? Starting it again needs the widget, the notification or 'uvt --gui'."
+      : canStandby ? "Stop the web interface? This page keeps a Start button to bring it back." : "Stop the web interface?";
+    if (!confirm(ask)) { return; }
+    api("/api/shutdown", "POST", { full: !!full }).then(function (r) {
+      clearTimeout(pollTimer);
+      showReconnect(r.standby ? MSG.stopping : MSG.off, "down", 1200);
+    }).catch(function (e) { toast(e.message); });
+  }
+  $("stop").addEventListener("click", function () { stopServer(false); });
+  $("shutdown").addEventListener("click", function () { stopServer(true); });
+
+  // ---------------------------------------------------------------- offline copy
+  var SHELL_CACHE = "uvt-shell-v1";
+  function offlineSupported() { return "serviceWorker" in navigator && "caches" in window; }
+  function registerWorker() {
+    if (!offlineSupported()) { return Promise.resolve(null); }
+    try { return navigator.serviceWorker.register("/sw.js").catch(function () { return null; }); } catch (e) { return Promise.resolve(null); }
+  }
+  function clearOffline() {
+    if (!offlineSupported()) { return Promise.resolve(); }
+    return navigator.serviceWorker.getRegistrations().then(function (regs) {
+      return Promise.all(regs.map(function (r) { return r.unregister(); }));
+    }).then(function () { return caches.keys(); }).then(function (keys) {
+      return Promise.all(keys.filter(function (k) { return k.indexOf("uvt-shell") === 0; }).map(function (k) { return caches.delete(k); }));
+    });
+  }
+  function rebuildOffline() {
+    return clearOffline().then(registerWorker).then(function () {
+      return fetch("/", { cache: "no-store" });
+    }).then(function (r) {
+      if (!r.ok) { throw new Error("The page could not be downloaded (" + r.status + ")."); }
+      return caches.open(SHELL_CACHE).then(function (c) { return c.put("/", r); });
+    });
+  }
+  function loadOffline() {
+    var dl = $("offinfo"); dl.innerHTML = "";
+    var row = function (k, v) { dl.appendChild(el("dt", "", k)); dl.appendChild(el("dd", "", v)); };
+    if (!offlineSupported()) {
+      row("Status", "Not available at this address (browsers allow it on 127.0.0.1 / localhost only).");
+      $("offrebuild").disabled = $("offclear").disabled = true; return;
+    }
+    Promise.all([navigator.serviceWorker.getRegistrations(), caches.has(SHELL_CACHE).then(function (has) { return has ? caches.open(SHELL_CACHE).then(function (c) { return c.match("/"); }) : null; }) /* open() alone would create it */]).then(function (x) {
+      row("Status", x[1] ? "Saved" : "Not saved yet (it is saved the next time this page loads)");
+      row("Service worker", x[0].length ? "Registered" : "Not registered");
+    }).catch(function (e) { row("Status", e.message); });
+  }
+  $("offrebuild").addEventListener("click", function () {
+    setMsg($("offmsg"), "Rebuilding…", "");
+    rebuildOffline().then(function () { setMsg($("offmsg"), "Offline copy rebuilt from the running version.", "ok"); loadOffline(); })
+      .catch(function (e) { setMsg($("offmsg"), e.message, "bad"); loadOffline(); });
+  });
+  $("offclear").addEventListener("click", function () {
+    clearOffline().then(function () { setMsg($("offmsg"), "Offline copy removed. It is saved again the next time this page loads; use Rebuild to save it now.", "ok"); loadOffline(); })
+      .catch(function (e) { setMsg($("offmsg"), e.message, "bad"); });
+  });
+  $("fclearcache").addEventListener("click", function () {
+    clearOffline().then(function () { setMsg($("fatalctlmsg"), "Offline copy removed. Until UVT runs again, a reload shows the browser's error page.", "ok"); })
+      .catch(function (e) { setMsg($("fatalctlmsg"), e.message, "bad"); });
   });
 
   // ---------------------------------------------------------------- start
   setConsole(consoleOn);
-  function showReconnect(message, serverDown) {
+  // mode: "token" (needs the link), "down" (nothing answers), "standby" (stopped, Start available).
+  var fatalMode = "", waitTimer = null, startingUntil = 0;
+  function showReconnect(message, mode, firstDelay) {
+    fatalMode = mode || "token";
     $("fatal").classList.remove("hidden"); $("fatalmsg").textContent = message;
+    $("fatalmsg").classList.toggle("bad", fatalMode !== "standby");
+    $("fataltitle").textContent = fatalMode === "standby" ? "UVT is stopped" : fatalMode === "down" ? "UVT is not running" : "Reconnect to UVT";
+    $("fatalctl").classList.toggle("hidden", fatalMode !== "standby");
+    $("fatallink").classList.toggle("hidden", fatalMode !== "token");
+    $("fataloffline").classList.toggle("hidden", fatalMode === "token" || !offlineSupported());
+    $("fstart").disabled = $("fshutdown").disabled = false;
     TABS.forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
-    if (serverDown) { waitForServer(); }
+    if (fatalMode !== "token") { waitForServer(firstDelay); }
   }
-  // While the server is down, keep checking quietly and reload as soon as it is back
-  // (for example after tapping the UVT_Web_UI widget).
-  function waitForServer() {
-    setTimeout(function () {
-      fetch("/api/ping", { headers: { "X-UVT-Token": token }, cache: "no-store" }).then(function () { location.reload(); }, waitForServer);
-    }, 4000);
+  // While the server is stopped, keep checking quietly: reload as soon as the full interface answers,
+  // and switch between "standby" (Start button) and "not running" as the listener comes and goes.
+  function waitForServer(delay) {
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(function () {
+      fetch("/api/ping", { headers: { "X-UVT-Token": token }, cache: "no-store" }).then(function (r) {
+        if (!r.ok) { location.reload(); return; }
+        return r.json().then(function (body) {
+          if (!body.standby) { location.reload(); return; }
+          if (Date.now() < startingUntil) { waitForServer(1000); return; }      // the listener is still handing over
+          if (fatalMode !== "standby") { showReconnect(MSG.standby, "standby"); } else { waitForServer(); }
+        });
+      }).catch(function () {
+        if (fatalMode === "standby") { showReconnect(MSG.down, "down"); } else { waitForServer(); }
+      });
+    }, delay === undefined ? 3000 : delay);
   }
+  $("fstart").addEventListener("click", function () {
+    $("fstart").disabled = $("fshutdown").disabled = true; $("fatalmsg").textContent = "Starting UVT…";
+    api("/api/standby/start", "POST", {}).then(function () { fatalMode = "down"; startingUntil = Date.now() + 15000; waitForServer(1000); })
+      .catch(function (e) { $("fatalmsg").textContent = e.message; $("fstart").disabled = $("fshutdown").disabled = false; });
+  });
+  $("fshutdown").addEventListener("click", function () {
+    if (!confirm("Shut down completely? Starting it again needs the widget, the notification or 'uvt --gui'.")) { return; }
+    api("/api/shutdown", "POST", { full: true }).then(function () { showReconnect(MSG.off, "down"); })
+      .catch(function (e) { $("fatalmsg").textContent = e.message; });
+  });
   // Notice when the server stops while this page is open (Stop in the notification, 'uvt --gui --stop').
   var missed = 0;
   setInterval(function () {
     if (document.hidden || !$("fatal").classList.contains("hidden") || $("banner").textContent.indexOf("estart") >= 0) { return; }
-    fetch("/api/ping", { headers: { "X-UVT-Token": token }, cache: "no-store" }).then(function () { missed = 0; }, function () {
+    fetch("/api/ping", { headers: { "X-UVT-Token": token }, cache: "no-store" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (body) {
+        missed = 0;
+        if (body.standby) { clearTimeout(pollTimer); showReconnect(MSG.standby, "standby"); }
+      });
+    }, function () {
       missed += 1;
-      if (missed >= 2) { clearTimeout(pollTimer); showReconnect("The web interface has stopped. Tap the UVT_Web_UI widget or run 'uvt --gui' to start it; this page reconnects by itself.", true); }
+      if (missed >= 2) { clearTimeout(pollTimer); showReconnect(MSG.down, "down"); }
     });
   }, 10000);
-  if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js").catch(function () {}); } catch (e) {} }
+  registerWorker();
   $("relinkgo").addEventListener("click", function () {
     var v = $("relink").value.trim(), m = v.match(/t=([\w-]+)/) || v.match(/^([\w-]{16,})$/);
     if (!m) { $("fatalmsg").textContent = "That does not look like a UVT session link."; return; }
     keepToken(m[1]); location.reload();
   });
   loadState().then(function () { refreshReportCount(); poll(); }).catch(function (e) {
-    var down = e instanceof TypeError;
-    var why = down ? "The web interface is not running. Tap the UVT_Web_UI widget or run 'uvt --gui'; this page reconnects by itself."
-      : !token ? "This browser does not have the session link yet."
-      : /token/.test(e.message) ? "The saved session link is no longer valid (the web interface was given a new one)." : e.message;
-    showReconnect(why, down);
+    if (e.standby) { showReconnect(MSG.standby, "standby"); return; }
+    if (e instanceof TypeError) { showReconnect(MSG.down, "down"); return; }
+    showReconnect(!token ? "This browser does not have the session link yet."
+      : /token/.test(e.message) ? "The saved session link is no longer valid (the web interface was given a new one)." : e.message, "token");
   });
 }());
 </script>

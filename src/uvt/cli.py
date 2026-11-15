@@ -75,7 +75,10 @@ def build_parser():
     ui.add_argument("--no-browser", action="store_true", help="Do not open the browser automatically.")
     ui.add_argument("--background", action="store_true",
                     help="With --gui: run the web interface detached, so the terminal (or Termux session) can close.")
-    ui.add_argument("--stop", action="store_true", help="With --gui: stop the running web interface.")
+    ui.add_argument("--stop", action="store_true", help="With --gui: shut down the running web interface completely.")
+    ui.add_argument("--standby", action="store_true",
+                    help="With --gui --stop: stop a background web interface but leave a small listener, so the page "
+                         "or the notification can start it again.")
 
     cfg = parser.add_argument_group("configuration")
     cfg.add_argument("--keys", action="store_true", help="Add, replace or remove saved API keys.")
@@ -443,7 +446,7 @@ def start_gui(args):
     from . import webui
 
     if args.stop:
-        return webui.stop_running()
+        return webui.stop_running(standby=args.standby)
     if args.background:
         return webui.start_background(args.host, args.port, open_browser=not args.no_browser)
     keystore, problem = open_keystore(sys.stdin.isatty())
