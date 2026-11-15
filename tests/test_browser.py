@@ -183,10 +183,29 @@ class BrowserTests(helpers.IsolatedCase):
         self.page.locator("#holds", has_text="Nothing is held").wait_for()
         self.assertEqual(self.errors, [])
 
+    def test_lost_tab_reconnects_without_a_restart(self):
+        self.open()
+        self.wait_ready()
+        self.page.goto(self.base)                                                 # bare address, as after closing the tab
+        self.wait_ready()                                                         # the browser kept the session token
+        self.state.token = "rotated-token"                                        # e.g. "New session link" from another device
+        self.page.goto(self.base)
+        self.page.wait_for_selector("#fatal:not(.hidden)")
+        self.assertIn("no longer valid", self.page.inner_text("#fatalmsg"))
+        self.page.fill("#relink", "http://127.0.0.1/#t=rotated-token")
+        self.page.click("#relinkgo")
+        self.wait_ready()
+        self.page.click(".tabs button[data-tab=system]")
+        self.page.locator("#sessinfo", has_text="Foreground").wait_for()
+        self.page.click("#sessshow")
+        self.assertIn("#t=rotated-token", self.page.input_value("#sesslink"))
+        self.shot("7-session")
+        self.assertEqual([e for e in self.errors if "401" not in e], [])
+
     def test_wrong_token_shows_a_clear_message(self):
         self.open(token="wrong")
         self.page.wait_for_selector("#fatal:not(.hidden)")
-        self.assertIn("session token", self.page.inner_text("#fatal"))
+        self.assertIn("no longer valid", self.page.inner_text("#fatal"))
 
     def test_hostile_report_cannot_run_script(self):
         folder = env.ensure_dir(env.output_dir())

@@ -11,7 +11,7 @@
 #  Requirements     : Python 3.9+
 #  Associated Files : ~/universal_video_transcriber.py (generated stub),
 #                     <bin dir>/uvt or uvt.cmd (generated),
-#                     ~/.shortcuts/UVT_Quick_Check.sh, ~/.shortcuts/UVT_Web_UI.sh,
+#                     ~/.shortcuts/UVT_Quick_Check.sh, ~/.shortcuts/tasks/UVT_Web_UI.sh,
 #                     ~/bin/termux-url-opener (generated, Android only)
 # ==============================================================================
 """System integration: launchers, widget shortcuts and the share hook."""
@@ -207,7 +207,9 @@ exit "$CODE"
 
 WEB_UI_SCRIPT = """{shebang}
 {header}
-exec {uvt} --gui
+# Runs as a Termux:Widget background task: no terminal stays open. If the web interface is
+# already running it just reopens the page; otherwise it starts it detached and opens it.
+exec {uvt} --gui --background
 """
 
 URL_OPENER_SCRIPT = """{shebang}
@@ -236,15 +238,25 @@ def write_termux_hooks(launcher, force=False):
     os.chmod(quick, 0o700)
     notes.append("Widget shortcut: %s" % quick)
 
-    web = os.path.join(shortcuts, "UVT_Web_UI.sh")
+    # Scripts in ~/.shortcuts/tasks run without opening a terminal session.
+    old_web = os.path.join(shortcuts, "UVT_Web_UI.sh")
+    if os.path.exists(old_web):
+        if _is_ours(old_web):
+            os.remove(old_web)
+        else:
+            notes.append("Previous shortcut saved as %s" % _backup(old_web))
+    tasks = os.path.join(shortcuts, "tasks")
+    os.makedirs(tasks, exist_ok=True)
+    web = os.path.join(tasks, "UVT_Web_UI.sh")
     if os.path.exists(web) and not _is_ours(web):
         notes.append("Previous shortcut saved as %s" % _backup(web))
     _write(web, WEB_UI_SCRIPT.format(
         shebang=TERMUX_BASH, uvt=_sh_quote(launcher),
-        header=header("UVT_Web_UI.sh", "Termux:Widget launcher: starts the UVT web interface.", "Termux, Termux:Widget", launcher)),
+        header=header("UVT_Web_UI.sh", "Termux:Widget background task: opens the UVT web interface, starting it detached when needed.",
+                      "Termux, Termux:Widget, Termux:API (for the notification)", launcher)),
         executable=True)
     os.chmod(web, 0o700)
-    notes.append("Widget shortcut: %s" % web)
+    notes.append("Widget shortcut (runs in the background, no terminal): %s" % web)
 
     opener = os.path.join(env.home_dir(), "bin", "termux-url-opener")
     if os.path.exists(opener) and not _is_ours(opener) and not force:
