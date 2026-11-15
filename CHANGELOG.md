@@ -47,8 +47,8 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   addresses what the claim asserts; the completeness check treats leading questions ("who was a roommate of X?") as
   claims.
 - **Seventh device run:** recent failures are remembered between runs (`health.json`): models that timed out or were
-  overloaded are tried last for 30 minutes, ones out of daily quota for 6 hours; a key without web-search quota skips
-  provider search for an hour; a search backend that asked for a human check is skipped for 6 hours. `--clear-cache`
+  overloaded are tried last for 2 hours, ones out of daily quota for 6 hours; a key without web-search quota skips
+  provider search for 12 hours; a search backend that asked for a human check is skipped for 6 hours. `--clear-cache`
   forgets them. Summary bullets may no longer contradict a TRUE or MOSTLY TRUE verdict.
 - **Eighth to tenth device runs:** claim timestamps come from Whisper's segment times instead of the model's guess;
   two claims that quote the same words and say mostly the same thing are merged; a verdict written in another script
@@ -58,6 +58,8 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - **Eleventh device run:** an empty or wrapped AI summary is unwrapped or asked for again, and if it is still empty
   the summary sections are written from the claim verdicts (the report never shows "No summary was produced" while
   verdicts exist); a fact check on a claim about three or more subjects counts when its article names them all.
+- **Twelfth device run:** when sentences naming people or organisations are still unquoted after the completeness
+  check, it runs once more; several "[C2] ... [C3] ..." points in one bullet are split.
 - **Local web interface** (`uvt --gui`).
 - **Android:** share-sheet hook, clipboard-aware widget, second widget for the web interface, tappable notification
   with a Share button, failure notifications, reports copied to `Documents/UVT`.

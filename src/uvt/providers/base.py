@@ -23,7 +23,7 @@ MAX_MODELS_PER_CALL = 4
 MAX_RETRY_WAIT = 60
 MAX_CALL_SECONDS = 300      # one question to the provider may not hold the job longer than this
 SEARCH_QUOTA_STRIKES = 2             # web-search quota errors before giving up on provider search
-COOLDOWN_SLOW = 30 * 60               # a model that timed out or was overloaded is tried last for this long
+COOLDOWN_SLOW = 2 * 3600              # a model that timed out or was overloaded is tried last for this long
 COOLDOWN_QUOTA = 6 * 3600            # a model whose request quota ran out is tried last for this long
 QUALITY_ORDER = {
     "fast": ("fast", "balanced", "best"),

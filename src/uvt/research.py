@@ -33,7 +33,7 @@ PAGES_TO_READ = 3
 MAX_FACTCHECKS_PER_CLAIM = 4
 FACTCHECK_PAGES_TO_READ = 2
 RATE_LIMIT_WAIT = 20
-SEARCH_QUOTA_COOLDOWN = 3600        # skip provider search this long after a quota refusal
+SEARCH_QUOTA_COOLDOWN = 12 * 3600   # skip provider search this long after a quota refusal (free keys never get it)
 BACKEND_COOLDOWN = 6 * 3600         # skip a search backend this long after a bot check or rejection
 
 MODE_LABELS = {
@@ -424,6 +424,20 @@ def uncovered_sentences(chunk, claims, limit=25):
     return loose[:limit]
 
 
+def named_loose_sentences(chunk, claims):
+    """Return the unquoted sentences that name someone or something (a capitalised word after the first)."""
+    return [sentence for sentence in uncovered_sentences(chunk, claims)
+            if re.search(r"\s[A-Z][a-z]+", sentence)]
+
+
+def split_claim_points(points):
+    """Split one bullet holding several '[C2] ... [C3] ...' points into separate bullets."""
+    out = []
+    for point in points:
+        out.extend(part.strip() for part in re.split(r"\s+(?=\[C\d+\])", str(point)) if part.strip())
+    return out
+
+
 def normalise_claim(raw):
     """Validate one extracted claim; return None when it is unusable."""
     if not isinstance(raw, dict):
@@ -594,8 +608,12 @@ class ResearchEngine:
             if data.get("summary"):
                 summaries.append(plain(data["summary"], 400))
             found = [claim for claim in (normalise_claim(raw) for raw in data.get("claims") or []) if claim]
+            missed = self._missed_claims(chunk, index, len(chunks), found)
+            if missed is not None and named_loose_sentences(chunk, found + missed):
+                # Sentences naming people or organisations are still unquoted: one more, narrower look.
+                missed += self._missed_claims(chunk, index, len(chunks), found + missed) or []
             claims.extend(found)
-            claims.extend(self._missed_claims(chunk, index, len(chunks), found))
+            claims.extend(missed or [])
         if chunks and failures == len(chunks):
             raise last_failure or AllModelsFailed("The model did not return usable claim data for any part of the transcript.")
         self.failed_chunks = failures
@@ -634,7 +652,7 @@ class ResearchEngine:
             data = None
         if data is None:
             console.debug("The completeness check for part %d produced nothing usable." % index)
-            return []
+            return None
         return [claim for claim in (normalise_claim(raw) for raw in data.get("claims") or []) if claim]
 
     # -- stage 2: evidence -------------------------------------------------
@@ -961,7 +979,7 @@ class ResearchEngine:
         return {
             "overall_verdict": plain(data.get("overall_verdict"), 80),
             "summary": plain(data.get("summary"), 900),
-            "strongest_points": _as_list(data.get("strongest_points"))[:3],
+            "strongest_points": split_claim_points(_as_list(data.get("strongest_points")))[:3],
             "gets_right": _as_list(data.get("gets_right"))[:6],
             "leaves_out": _as_list(data.get("leaves_out"))[:6],
             "tldr": _as_list(data.get("tldr"))[:6],

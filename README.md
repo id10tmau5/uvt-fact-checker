@@ -253,7 +253,7 @@ keys. Keys are sent in request headers, never in URLs.
 | Anything about missing or broken modules | `uvt --doctor`, then `uvt --repair` |
 | `pip check` complains about Numba on Termux | Expected. UVT ships a small Numba stand-in because native Numba does not build there |
 | Whisper model fails to load | `uvt --clear-cache` to re-download it |
-| "Skipping ... until HH:MM" / "tried last" | UVT remembers models that timed out (30 min), ran out of daily quota (6 h), a key without web-search quota (1 h) and search backends that asked for a human check (6 h). `uvt --clear-cache` forgets them at once, e.g. right after enabling billing |
+| "Skipping ... until HH:MM" / "tried last" | UVT remembers models that timed out (2 h), ran out of daily quota (6 h), a key without web-search quota (12 h) and search backends that asked for a human check (6 h). `uvt --clear-cache` forgets them at once, e.g. right after enabling billing |
 | "Saved API keys could not be decrypted" | `uvt --keys` offers to start a new key store; the unreadable files are kept as `.bak` and settings are untouched |
 | Names are misspelled in the transcript | `--whisper-model small`; the fact-check step already corrects obvious ones |
 | Claude: research falls back to DuckDuckGo | Enable web search for your organisation in the Claude Console |

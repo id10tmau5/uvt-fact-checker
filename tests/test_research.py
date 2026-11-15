@@ -788,5 +788,27 @@ class EleventhDeviceRunTests(EngineCase):
         self.assertEqual(len(engine._factcheck_matches(claim)), 1)
 
 
+class TwelfthDeviceRunTests(EngineCase):
+    """A 6-claim run that skipped the Maxwell lines, and merged strongest points."""
+
+    def test_named_loose_sentences_trigger_a_second_review(self):
+        chunk = "Guess who the first CEO of Moderna was? Crazy world we are living in. Her sister Isabel Maxwell owns the Amber Alert company."
+        self.assertEqual(research.named_loose_sentences(chunk, [{"quote": "the first CEO of Moderna"}]),
+                         ["Her sister Isabel Maxwell owns the Amber Alert company."])
+        engine, _ = self.engine("deepseek", research_mode="none")
+        engine.run(helpers.TRANSCRIPT + " Her sister Isabel Maxwell owns the Amber Alert company.")
+        reviews = [c for c in self.state.calls("/deepseek/chat/completions") if "review a claim list" in c[3]["messages"][0]["content"]]
+        self.assertEqual(len(reviews), 2)
+
+    def test_strongest_points_are_split_per_claim(self):
+        self.assertEqual(research.split_claim_points(["[C1] A is false. [C2] B is false.", "[C3] C"]),
+                         ["[C1] A is false.", "[C2] B is false.", "[C3] C"])
+
+    def test_hold_times(self):
+        from uvt.providers import base
+        self.assertEqual(base.COOLDOWN_SLOW, 7200)
+        self.assertEqual(research.SEARCH_QUOTA_COOLDOWN, 12 * 3600)
+
+
 if __name__ == "__main__":
     unittest.main()
