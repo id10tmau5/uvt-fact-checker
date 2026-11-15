@@ -45,7 +45,7 @@ The installer uses Termux's own NumPy and PyTorch packages and creates:
 | --- | --- |
 | `uvt` command | `$PREFIX/bin/uvt` |
 | Home-screen widget: ask for a link and check it | `~/.shortcuts/UVT_Quick_Check.sh` |
-| Home-screen widget: open the web interface (background task, no terminal) | `~/.shortcuts/tasks/UVT_Web_UI.sh` |
+| Home-screen widget: open the web interface | `~/.shortcuts/UVT_Web_UI.sh`, plus `~/.shortcuts/tasks/UVT_Web_UI.sh` (runs with no terminal) |
 | Share-sheet hook (Share -> Termux in any app) | `~/bin/termux-url-opener` |
 | Compatibility launcher for an existing v1 widget | `~/universal_video_transcriber.py` |
 

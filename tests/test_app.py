@@ -850,9 +850,9 @@ class IntegrateTests(helpers.IsolatedCase):
         integrate.write_termux_hooks(launcher, force=True)
         self.assertIn(integrate.MARKER, helpers.read_text(foreign))
         self.assertEqual(len(glob.glob(foreign + ".*.bak")), 1)
-        self.assertFalse(os.path.exists(os.path.join(shortcuts, "UVT_Web_UI.sh")))          # moved to tasks/: no terminal
-        self.assertIn("--gui --background", helpers.read_text(os.path.join(shortcuts, "tasks", "UVT_Web_UI.sh")))
-        for name in ("UVT_Quick_Check.sh", os.path.join("tasks", "UVT_Web_UI.sh")):
+        for name in ("UVT_Web_UI.sh", os.path.join("tasks", "UVT_Web_UI.sh")):                # picker + no-terminal task
+            self.assertIn("--gui --background", helpers.read_text(os.path.join(shortcuts, name)))
+        for name in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh", os.path.join("tasks", "UVT_Web_UI.sh")):
             path = os.path.join(shortcuts, name)
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o700)
             self.assertEqual(subprocess.run(["bash", "-n", path]).returncode, 0)
