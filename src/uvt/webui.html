@@ -1113,26 +1113,45 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   $("diagzip").addEventListener("click", function () { download("/api/reports/zip", { names: [], diagnostics: true }).catch(function (e) { toast(e.message); }); });
   $("stop").addEventListener("click", function () {
     if (!confirm("Stop the web interface?")) { return; }
-    api("/api/shutdown", "POST", {}).then(function () { clearTimeout(pollTimer); document.querySelector("main").innerHTML = '<div class="card">The web interface has stopped. You can close this tab.</div>'; })
+    api("/api/shutdown", "POST", {}).then(function () { clearTimeout(pollTimer); showReconnect("The web interface has stopped. Start it again with the UVT_Web_UI widget or 'uvt --gui'; this page reconnects by itself. You can also close this tab.", true); })
       .catch(function (e) { toast(e.message); });
   });
 
   // ---------------------------------------------------------------- start
   setConsole(consoleOn);
-  function showReconnect(message) {
+  function showReconnect(message, serverDown) {
     $("fatal").classList.remove("hidden"); $("fatalmsg").textContent = message;
     TABS.forEach(function (t) { $("tab-" + t).classList.add("hidden"); });
+    if (serverDown) { waitForServer(); }
   }
+  // While the server is down, keep checking quietly and reload as soon as it is back
+  // (for example after tapping the UVT_Web_UI widget).
+  function waitForServer() {
+    setTimeout(function () {
+      fetch("/api/ping", { headers: { "X-UVT-Token": token }, cache: "no-store" }).then(function () { location.reload(); }, waitForServer);
+    }, 4000);
+  }
+  // Notice when the server stops while this page is open (Stop in the notification, 'uvt --gui --stop').
+  var missed = 0;
+  setInterval(function () {
+    if (document.hidden || !$("fatal").classList.contains("hidden") || $("banner").textContent.indexOf("estart") >= 0) { return; }
+    fetch("/api/ping", { headers: { "X-UVT-Token": token }, cache: "no-store" }).then(function () { missed = 0; }, function () {
+      missed += 1;
+      if (missed >= 2) { clearTimeout(pollTimer); showReconnect("The web interface has stopped. Tap the UVT_Web_UI widget or run 'uvt --gui' to start it; this page reconnects by itself.", true); }
+    });
+  }, 10000);
+  if ("serviceWorker" in navigator) { try { navigator.serviceWorker.register("/sw.js").catch(function () {}); } catch (e) {} }
   $("relinkgo").addEventListener("click", function () {
     var v = $("relink").value.trim(), m = v.match(/t=([\w-]+)/) || v.match(/^([\w-]{16,})$/);
     if (!m) { $("fatalmsg").textContent = "That does not look like a UVT session link."; return; }
     keepToken(m[1]); location.reload();
   });
   loadState().then(function () { refreshReportCount(); poll(); }).catch(function (e) {
-    var why = e instanceof TypeError ? "The web interface is not running. Start it with the UVT_Web_UI widget or 'uvt --gui', then reload this page."
+    var down = e instanceof TypeError;
+    var why = down ? "The web interface is not running. Tap the UVT_Web_UI widget or run 'uvt --gui'; this page reconnects by itself."
       : !token ? "This browser does not have the session link yet."
       : /token/.test(e.message) ? "The saved session link is no longer valid (the web interface was given a new one)." : e.message;
-    showReconnect(why);
+    showReconnect(why, down);
   });
 }());
 </script>
