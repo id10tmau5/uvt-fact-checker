@@ -612,7 +612,7 @@ class ResearchEngine:
             missed = self._missed_claims(chunk, index, len(chunks), found)
             if missed is not None and named_loose_sentences(chunk, found + missed):
                 # Sentences naming people or organisations are still unquoted: one more, narrower look.
-                missed += self._missed_claims(chunk, index, len(chunks), found + missed) or []
+                missed += self._missed_claims(chunk, index, len(chunks), found + missed, second_look=True) or []
             claims.extend(found)
             claims.extend(missed or [])
         if chunks and failures == len(chunks):
@@ -627,7 +627,7 @@ class ResearchEngine:
         console.ok("Found %d distinct claims in the transcript." % len(claims))
         return claims, summaries
 
-    def _missed_claims(self, chunk, index, total, found):
+    def _missed_claims(self, chunk, index, total, found, second_look=False):
         """Ask once more for claims the first pass left out.
 
         How many claims a model lists varies from run to run, and smaller
@@ -642,7 +642,10 @@ class ResearchEngine:
             # Pointing at the exact sentences no claim quotes works better than "look again".
             user += "\n\nSentences that no listed claim quotes (check each one for a factual assertion):\n<transcript>\n%s\n</transcript>" % (
                 "\n".join("- " + untrusted(sentence) for sentence in loose))
-        console.status("CLAIMS", "Checking part %d for claims that were missed..." % index)
+        if second_look:
+            console.status("CLAIMS", "Second look at part %d: sentences naming people or organisations are still unchecked..." % index)
+        else:
+            console.status("CLAIMS", "Checking part %d for claims that were missed..." % index)
         try:
             data, _ = self._ask_json(REVIEW_SYSTEM, user, "claim review")
         except net.ApiError as exc:

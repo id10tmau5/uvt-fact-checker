@@ -799,6 +799,9 @@ class TwelfthDeviceRunTests(EngineCase):
         engine.run(helpers.TRANSCRIPT + " Her sister Isabel Maxwell owns the Amber Alert company.")
         reviews = [c for c in self.state.calls("/deepseek/chat/completions") if "review a claim list" in c[3]["messages"][0]["content"]]
         self.assertEqual(len(reviews), 2)
+        messages = [m for _, m in self.lines if "part 1" in m and ("missed" in m or "Second look" in m)]
+        self.assertEqual(len(messages), 2)
+        self.assertIn("Second look at part 1", messages[1])
 
     def test_strongest_points_are_split_per_claim(self):
         self.assertEqual(research.split_claim_points(["[C1] A is false. [C2] B is false.", "[C3] C"]),
