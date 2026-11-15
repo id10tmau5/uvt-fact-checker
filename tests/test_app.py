@@ -16,6 +16,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -661,6 +662,37 @@ class WebUiTests(MockedCase):
         self.web_state.keystore = None
         self.assertTrue(self.call("/api/state")[1]["keys_locked"])
         self.assertEqual(self.call("/api/keys", "POST", {"name": "brave", "value": "x"})[0], 409)
+
+
+class UpdaterTests(helpers.IsolatedCase):
+    """'Update UVT' against two real local git repositories (no network)."""
+
+    def git(self, folder, *args):
+        subprocess.run(["git", "-C", folder] + list(args), check=True, capture_output=True,
+                       env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t"))
+
+    @unittest.skipUnless(shutil.which("git"), "git is needed")
+    def test_check_counts_new_commits_and_records_times(self):
+        from uvt import updater
+
+        origin = os.path.join(self.home, "origin")
+        clone = os.path.join(self.home, "clone")
+        os.makedirs(origin)
+        self.git(origin, "init", "-q", "-b", "main")
+        self.git(origin, "commit", "-q", "--allow-empty", "-m", "first")
+        subprocess.run(["git", "clone", "-q", origin, clone], check=True, capture_output=True)
+        os.environ[updater.SOURCE_ENV] = clone
+        self.addCleanup(os.environ.pop, updater.SOURCE_ENV, None)
+        updater.record_install()
+        self.assertEqual(updater.status()["source_dir"], clone)
+        self.assertGreater(updater.status()["installed_at"], 0)
+        self.assertEqual(updater.check()["behind"], 0)
+        self.git(origin, "commit", "-q", "--allow-empty", "-m", "Second change")
+        info = updater.check()
+        self.assertEqual(info["behind"], 1)
+        self.assertTrue(info["commits"][0].endswith("Second change"))
+        self.assertGreater(info["last_checked"], 0)
+        self.assertEqual(info["branch"], "main")
 
 
 class IntegrateTests(helpers.IsolatedCase):

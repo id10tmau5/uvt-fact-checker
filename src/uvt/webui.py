@@ -9,7 +9,8 @@
 #                     only unless --host says otherwise; every API call needs
 #                     the session token printed at start-up.
 #  Requirements     : Python 3.9+
-#  Associated Files : webui.html (the page), pipeline.py, settings.py, keystore.py
+#  Associated Files : webui.html (the page), pipeline.py, progress.py, library.py,
+#                     updater.py, health.py, settings.py, keystore.py
 # ==============================================================================
 """Local web interface for UVT."""
 

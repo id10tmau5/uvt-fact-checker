@@ -81,33 +81,79 @@ class BrowserTests(helpers.IsolatedCase):
     def open(self, token="browser-token"):
         self.page.goto(self.base + ("#t=" + token if token else ""))
 
-    def test_full_flow_in_the_browser(self):
-        self.open()
+    def wait_ready(self):
         self.page.locator("#ver", has_text="v2.").wait_for()
+
+    def shot(self, name):
+        folder = os.environ.get("UVT_SCREENSHOTS")
+        if folder:
+            os.makedirs(folder, exist_ok=True)
+            self.page.screenshot(path=os.path.join(folder, name + ".png"), full_page=True)
+
+    def test_full_flow_in_the_browser(self):
+        self.page.set_viewport_size({"width": 412, "height": 900})
+        self.open()
+        self.wait_ready()
         self.assertNotIn("#t=", self.page.url)                                    # the token is removed from the address bar
         self.assertEqual(self.page.locator("#provider option").count(), 8)
         self.page.fill("#source", "https://youtu.be/abc")
         self.page.select_option("#provider", "deepseek")
         self.page.click("#start")
-        self.page.wait_for_selector("#result button", timeout=60000)
-        log = self.page.inner_text("#log")
+        self.page.locator("#runstatus", has_text="Complete").wait_for(timeout=60000)
+        self.shot("1-dashboard")
+        self.assertEqual(self.page.locator("#phases .led.done").count() + self.page.locator("#phases .led.warn").count()
+                         + self.page.locator("#phases .led.skipped").count(), 8)
+        self.assertGreater(self.page.locator("#claims .verdict").count(), 0)
+        self.assertIn("Models used", self.page.inner_text("#engines"))
+        self.assertTrue(self.page.locator("#consolebox").is_hidden())             # the console is a secondary view
+        self.page.click("#consoletoggle")
+        log = self.page.inner_text("#console")
         for expected in ("--- Source ---", "--- Transcription ---", "--- Fact-check research ---", "[DONE]"):
             self.assertIn(expected, log)
-        self.assertIn("Report saved", self.page.inner_text("#checkmsg"))
-        self.page.click("#result button")
+        self.shot("2-console")
+        self.page.click("#consoletoggle")
+        self.page.click("#openreport")
         self.page.wait_for_selector("#reportbody h2")
-        body = self.page.inner_html("#reportbody")
-        self.assertIn("<h2>1. Shareable Debunk</h2>", body)
-        self.assertIn("<strong>Verdict:</strong> FALSE", body)
-        self.assertGreater(self.page.locator("#reportbody li").count(), 10)
+        self.assertIn("Shareable Debunk", self.page.inner_text("#reportbody"))
+        # sections: pick one claim and copy only that
+        self.page.click("#secnav button:has-text('Claim-by-Claim Findings')")
+        self.page.locator("#claimpick button").nth(1).click()
+        self.assertIn("Claim 1", self.page.inner_text("#reportbody"))
+        self.assertNotIn("Shareable Debunk", self.page.inner_text("#reportbody"))
+        self.shot("3-viewer-claim")
+        # notes and tags
+        self.page.fill("#vnotes", "Checked for Alex")
+        self.page.fill("#vtaginput", "#family work")
+        self.page.click("#vsave")
+        self.page.locator("#vsavemsg", has_text="Saved.").wait_for()
+        self.page.click("#vlock")
+        self.page.locator("#vdelete[disabled]").wait_for()
         self.page.click("#back")
-        self.assertEqual(self.page.locator("#reports tr").count(), 1)
+        self.page.locator("#rlist .ritem").first.wait_for()
+        self.assertIn("#family", self.page.inner_text("#rlist"))
+        self.assertIn("Checked for Alex", self.page.inner_text("#rlist"))
+        self.shot("4-library")
+        self.page.fill("#q", "#work")
+        self.page.wait_for_timeout(600)
+        self.assertEqual(self.page.locator("#rlist .ritem").count(), 1)
+        self.page.fill("#q", "nothing-matches-this")
+        self.page.wait_for_timeout(600)
+        self.assertIn("No reports match", self.page.inner_text("#rlist"))
+        self.page.fill("#q", "")
+        self.page.wait_for_timeout(600)
+        # delete all keeps the locked report
+        self.page.click("#selectmode")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.click("#delall")
+        self.page.locator("#toast", has_text="locked report").wait_for()
+        self.assertEqual(self.page.locator("#rlist .ritem").count(), 1)
         self.assertEqual(self.errors, [])                                          # no script errors, no CSP violations
 
-    def test_settings_and_keys_from_the_page(self):
+    def test_settings_keys_and_system_tabs(self):
+        self.page.set_viewport_size({"width": 412, "height": 900})
         self.open()
-        self.page.locator("#ver", has_text="v2.").wait_for()
-        self.page.click("nav button[data-tab=settings]")
+        self.wait_ready()
+        self.page.click(".tabs button[data-tab=settings]")
         self.page.select_option("#s-quality", "best")
         self.page.fill("#s-max_claims", "3")
         self.page.click("#savesettings")
@@ -115,13 +161,26 @@ class BrowserTests(helpers.IsolatedCase):
         self.assertEqual(self.page.inner_text("#setmsg"), "Settings saved.")
         saved = settings_mod.load()
         self.assertEqual((saved["quality"], saved["max_claims"]), ("best", 3))
-        self.page.wait_for_load_state("networkidle")
-        row = self.page.locator("#keys tr", has_text="Brave Search")
+        self.page.click(".tabs button[data-tab=keys]")
+        row = self.page.locator("#keys .keyrow", has_text="Brave Search")
         row.locator("input").fill("brave-key-123")
-        row.locator("button").click()
-        self.page.locator("#keymsg", has_text="Saved.").wait_for()
+        row.locator(".btn.primary").click()
+        self.page.locator("#keys .keyrow", has_text="Brave Search").locator(".chip.ok").wait_for()
         self.assertEqual(self.keystore.get("brave"), "brave-key-123")
         self.assertNotIn("brave-key-123", self.page.content())                    # the key is never echoed back
+        self.page.locator("#keys .keyrow", has_text="DeepSeek").locator("[data-a=test]").click()
+        self.page.locator("#keys .keyrow", has_text="DeepSeek").locator(".msg.ok").wait_for()
+        self.shot("5-keys")
+        from uvt import health
+
+        health.mark("model:gemini:models/gemini-3.7-flash", 3600, "timed out")
+        self.page.click(".tabs button[data-tab=system]")
+        self.page.locator("#holds td", has_text="gemini-3.7-flash").wait_for()
+        self.page.locator("#doctor .led.done").first.wait_for()
+        self.assertIn("unknown", self.page.inner_text("#updinfo"))
+        self.shot("6-system")
+        self.page.click("#holds button:has-text('Clear')")
+        self.page.locator("#holds", has_text="Nothing is held").wait_for()
         self.assertEqual(self.errors, [])
 
     def test_wrong_token_shows_a_clear_message(self):
@@ -135,8 +194,9 @@ class BrowserTests(helpers.IsolatedCase):
             handle.write(HOSTILE_REPORT)
         self.open()
         self.page.locator("#ver", has_text="v2.").wait_for()
-        self.page.click("nav button[data-tab=reports]")
-        self.page.click("#reports a")
+        self.page.click(".tabs button[data-tab=reports]")
+        self.page.click("#rlist .ritem .main")
+        self.page.click("#secnav button:has-text('Full report')")
         self.page.wait_for_selector("#reportbody h1")
         for link in self.page.locator("#reportbody a").all():
             link.hover()
