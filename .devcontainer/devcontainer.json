@@ -18,7 +18,7 @@
     "UVT_NO_BANNER": "1"
   },
   "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg && pip install --index-url https://download.pytorch.org/whl/cpu torch && pip install -r requirements.txt && python scripts/build.py build && python dist/uvt.pyz --install",
-  "postAttachCommand": "uvt --gui --background --no-browser",
+  "postAttachCommand": "python dist/uvt.pyz --gui --background --no-browser",
   "forwardPorts": [8787],
   "portsAttributes": {
     "8787": { "label": "UVT web interface", "onAutoForward": "notify" }
