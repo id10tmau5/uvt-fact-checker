@@ -74,6 +74,15 @@ powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\inst
 
 Open a new terminal afterwards and run `uvt --doctor`. Install ffmpeg with `winget install --id Gyan.FFmpeg -e`.
 
+To test a Windows install end to end without babysitting it, run the acceptance test from a normal (not Administrator)
+PowerShell window. It asks everything at the start (missing tools, an API key used only for this run, a test video),
+then dry-runs and runs the installer, checks `uvt`, the background web interface, one real check and a second install,
+and writes `summary.txt` and `log.txt` to a `UVT-Windows-Test-<time>` folder on the Desktop:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\scripts\Test-Windows.ps1"
+```
+
 ### If the repository is private
 
 A private repository cannot be cloned anonymously, and GitHub does not accept an account password for git. Sign in
@@ -296,7 +305,7 @@ uvt-fact-checker/
 ├── src/uvt/              the application (see docs/architecture.md)
 │   └── providers/        one adapter per AI provider
 ├── tests/                unit and end-to-end tests with mock services
-├── scripts/              build.py (single-file build, version tools), uvt_env_probe.sh
+├── scripts/              build.py (single-file build, version tools), uvt_env_probe.sh, Test-Windows.ps1
 ├── docs/                 architecture.md, v1.16.0-handoff.md (the original specification)
 ├── samples/              example v1.15.7 reports kept for regression comparison
 └── dist/                 build output (git-ignored)
