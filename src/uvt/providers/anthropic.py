@@ -21,6 +21,7 @@ class AnthropicProvider(Provider):
 
     id = "anthropic"
     label = "Anthropic / Claude"
+    key_url = "https://platform.claude.com/settings/keys"
     default_base = "https://api.anthropic.com/v1"
     native_search = True
     fallback_models = ("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5")

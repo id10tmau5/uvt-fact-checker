@@ -72,6 +72,7 @@ class GeminiProvider(Provider):
 
     id = "gemini"
     label = "Google / Gemini"
+    key_url = "https://aistudio.google.com/app/apikey"
     default_base = "https://generativelanguage.googleapis.com/v1beta"
     native_search = True
     fallback_models = (

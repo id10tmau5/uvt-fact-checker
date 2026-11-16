@@ -30,7 +30,7 @@ from . import standby as standby_mod
 from .standby import (BACKGROUND_ENV, STANDBY_ARG, TOKEN_ENV, host_allowed, link_for,  # noqa: F401
                       load_session, save_session)
 from . import settings as settings_mod
-from .keystore import SERVICE_KEYS, KeystoreError
+from .keystore import SERVICE_KEY_URLS, SERVICE_KEYS, KeystoreError
 from .pipeline import JobOptions, run_job
 
 MAX_JSON_BYTES = 256 * 1024
@@ -85,9 +85,12 @@ def public_state(state):
             continue
         cls = providers.BY_ID[provider_id]
         provider_rows.append({"id": provider_id, "label": label, "needs_key": cls.needs_key, "web_search": cls.native_search,
-                              "has_key": bool(keystore and keystore.has(provider_id))})
-    services = [{"id": name, "label": label, "has_key": bool(keystore and keystore.has(name))} for name, label in SERVICE_KEYS.items()]
-    view = {key: settings.get(key) for key in settings_mod.DEFAULTS if key not in ("models", "base_urls")}
+                              "has_key": bool(keystore and keystore.has(provider_id)), "key_url": cls.key_url,
+                              "custom": bool(getattr(cls, "custom", False)),
+                              "url": cls.default_base if getattr(cls, "custom", False) else ""})
+    services = [{"id": name, "label": label, "has_key": bool(keystore and keystore.has(name)),
+                 "key_url": SERVICE_KEY_URLS.get(name, "")} for name, label in SERVICE_KEYS.items()]
+    view = {key: settings.get(key) for key in settings_mod.DEFAULTS if key not in ("models", "base_urls", "custom_providers")}
     view["models.local"] = (settings.get("models") or {}).get("local", "")
     return {
         "app": APP_NAME,
@@ -247,6 +250,36 @@ def restart_server(state, delay=3.0):
     except OSError as exc:
         state.restarting = False
         console.error("Could not restart automatically (%s). Stop and start 'uvt --gui' again." % exc)
+
+
+def edit_custom_provider(payload):
+    """Add or remove a user-defined OpenAI-compatible provider (Settings tab). Returns (status, body)."""
+    from .providers.custom import PRESETS, CustomError, make_spec
+
+    stored = settings_mod.load()
+    custom = dict(stored.get("custom_providers") or {})
+    name = str(payload.get("name") or "").strip().lower()
+    if payload.get("action") == "remove":
+        if name not in custom:
+            return 404, {"error": "No custom provider called '%s'." % name}
+        del custom[name]
+        if stored.get("default_provider") == name:
+            stored["default_provider"] = ""
+        stored["custom_providers"] = custom
+        settings_mod.save(stored)
+        return 200, {"ok": True}
+    if payload.get("action") == "presets":
+        return 200, {"presets": [{"name": k, "label": v[0], "url": v[1], "needs_key": v[2]} for k, v in sorted(PRESETS.items())]}
+    try:
+        name, spec = make_spec(name, url=payload.get("url"), model=payload.get("model"), label=payload.get("label"),
+                               needs_key=None if payload.get("needs_key") is None else bool(payload.get("needs_key")),
+                               reserved=providers.BUILTIN_IDS + ("none",))
+    except CustomError as exc:
+        return 400, {"error": str(exc)}
+    custom[name] = spec
+    stored["custom_providers"] = custom
+    settings_mod.save(stored)
+    return 200, {"ok": True, "name": name, "provider": spec}
 
 
 def key_test(state, name):
@@ -413,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._save_settings(payload)
         if route == "/api/keys":
             return self._save_key(payload)
+        if route == "/api/providers/custom":
+            return self._send(*edit_custom_provider(payload))
         if route == "/api/keys/test":
             return self._send(*key_test(self.state, str(payload.get("name") or "")))
         if route == "/api/report/meta":

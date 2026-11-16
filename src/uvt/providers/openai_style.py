@@ -124,6 +124,7 @@ class OpenAIProvider(Provider):
 
     id = "openai"
     label = "OpenAI / ChatGPT"
+    key_url = "https://platform.openai.com/api-keys"
     default_base = "https://api.openai.com/v1"
     native_search = True
     fallback_models = ("gpt-5.5", "gpt-5.4", "gpt-5-mini")
@@ -156,6 +157,7 @@ class XAIProvider(Provider):
 
     id = "xai"
     label = "xAI / Grok"
+    key_url = "https://console.x.ai/team/default/api-keys"
     default_base = "https://api.x.ai/v1"
     native_search = True
     fallback_models = ("grok-4.7",)
@@ -197,6 +199,7 @@ class DeepSeekProvider(Provider):
 
     id = "deepseek"
     label = "DeepSeek / DeepSeek"
+    key_url = "https://platform.deepseek.com/api_keys"
     default_base = "https://api.deepseek.com"
     fallback_models = ("deepseek-chat", "deepseek-reasoner")
 
@@ -224,6 +227,7 @@ class PerplexityProvider(Provider):
 
     id = "perplexity"
     label = "Perplexity AI / Perplexity"
+    key_url = "https://console.perplexity.ai"
     default_base = "https://api.perplexity.ai"
     native_search = True
     fallback_models = ("sonar-pro", "sonar")

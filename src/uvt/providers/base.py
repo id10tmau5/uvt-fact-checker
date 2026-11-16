@@ -88,6 +88,7 @@ class Provider:
 
     id = ""
     label = ""
+    key_url = ""                 # where to create an API key (shown in the Keys tab and uvt --keys)
     default_base = ""
     native_search = False
     needs_key = True
