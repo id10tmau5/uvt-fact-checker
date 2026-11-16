@@ -1015,11 +1015,13 @@ class IntegrateTests(helpers.IsolatedCase):
 
 class ConventionTests(unittest.TestCase):
     def project_files(self):
-        patterns = ("src/uvt/*.py", "src/uvt/providers/*.py", "src/uvt/*.html", "tests/*.py", "scripts/*", "*.sh", "*.ps1", "*.md", "docs/*.md")
+        patterns = ("src/uvt/*.py", "src/uvt/providers/*.py", "src/uvt/*.html", "tests/*.py", "scripts/*", "*.sh", "*.ps1", "*.md",
+                    "docs/*.md", ".github/*.md", ".github/workflows/*.yml", ".github/ISSUE_TEMPLATE/*.yml",
+                    "Dockerfile", "compose.yaml", "requirements.txt", ".devcontainer/devcontainer.json")
         files = []
         for pattern in patterns:
             files.extend(glob.glob(os.path.join(helpers.ROOT, pattern)))
-        return [path for path in files if os.path.isfile(path) and "v1.16.0-handoff" not in path]
+        return [path for path in files if os.path.isfile(path)]
 
     def test_every_file_has_the_standard_header(self):
         files = self.project_files()

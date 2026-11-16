@@ -24,9 +24,11 @@ import zipapp
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
 INIT = os.path.join(SRC, "uvt", "__init__.py")
-HEADER_DIRS = ("", "src/uvt", "src/uvt/providers", "tests", "scripts", "docs")
-HEADER_SUFFIXES = (".py", ".sh", ".ps1", ".md", ".html")
-SKIP_FILES = ("v1.16.0-handoff.md",)
+HEADER_DIRS = ("", "src/uvt", "src/uvt/providers", "tests", "scripts", "docs",
+               ".github", ".github/workflows", ".github/ISSUE_TEMPLATE")
+HEADER_SUFFIXES = (".py", ".sh", ".ps1", ".md", ".html", ".yml", ".yaml")
+# Files without one of those suffixes that still carry the header.
+HEADER_EXTRA = ("Dockerfile", "requirements.txt", ".devcontainer/devcontainer.json")
 _VERSION_RE = re.compile(r'^__version__ = "(\d+\.\d+\.\d+)"', re.M)
 _HEADER_RE = re.compile(r"(Version\s+: )(\d+\.\d+\.\d+)")
 ARCHIVE_MAIN = "import sys\n\nfrom uvt.__main__ import main\n\nsys.exit(main())\n"
@@ -50,8 +52,9 @@ def header_files():
             continue
         for name in sorted(os.listdir(base)):
             path = os.path.join(base, name)
-            if os.path.isfile(path) and name.endswith(HEADER_SUFFIXES) and name not in SKIP_FILES:
+            if os.path.isfile(path) and name.endswith(HEADER_SUFFIXES):
                 found.append(path)
+    found.extend(os.path.join(ROOT, rel) for rel in HEADER_EXTRA if os.path.isfile(os.path.join(ROOT, rel)))
     return found
 
 

@@ -5,7 +5,8 @@
 #  Version          : 2.0.0
 #  Description      : Tests for user-added providers, per-run endpoint and model
 #                     overrides, where-to-get-a-key links, the uninstaller,
-#                     log clearing, the terminal banner and colour rules.
+#                     log clearing, the terminal banner and colour rules, the
+#                     report disclaimer and safe upload file names.
 #  Requirements     : Python 3.9+ (standard library only)
 #  Associated Files : src/uvt/providers/custom.py, src/uvt/uninstall.py,
 #                     src/uvt/cli.py, src/uvt/console.py, helpers.py,
@@ -22,7 +23,7 @@ from unittest import mock
 
 import helpers
 import mock_services
-from uvt import cli, console, env, integrate, providers, settings as settings_mod, uninstall, webui
+from uvt import cli, console, env, integrate, providers, report, settings as settings_mod, uninstall, webui
 from uvt.providers.custom import CustomError, make_spec, validate
 
 SYSTEM = "You extract checkable factual claims from part of a video transcript."
@@ -204,6 +205,42 @@ class BannerAndColorTests(unittest.TestCase):
         with mock.patch.object(cli, "dispatch", lambda args: 0):
             self.assertEqual(cli.main(["--no-color", "--show-settings"]), 0)
         self.assertFalse(console.color_enabled())
+
+
+class DisclaimerTests(unittest.TestCase):
+    def test_full_report_warns_that_ai_can_be_wrong(self):
+        text = report.disclaimer(analysed=True)
+        self.assertIn("AI model and can be wrong", text)
+        self.assertIn("third-party video", text)
+
+    def test_transcript_only_report_skips_the_ai_line(self):
+        text = report.disclaimer(analysed=False)
+        self.assertNotIn("AI model", text)
+        self.assertIn("may mishear words", text)
+
+    def test_report_ends_with_the_disclaimer(self):
+        built = report.build_report({"title": "T", "url": "https://x.test/v"}, None, "hello there", [], failure_note="skipped")
+        self.assertTrue(built.rstrip().endswith(report.disclaimer(analysed=False)))
+
+
+class UploadFileTests(helpers.IsolatedCase):
+    def test_same_name_in_the_same_second_gets_a_suffix(self):
+        folder = env.ensure_dir(os.path.join(self.home, "up"))
+        with mock.patch.object(webui.time, "strftime", return_value="20260101_000000"):
+            first, fd1 = webui.create_upload_file(folder, "clip.mp4")
+            second, fd2 = webui.create_upload_file(folder, "clip.mp4")
+        os.close(fd1)
+        os.close(fd2)
+        self.assertNotEqual(first, second)
+        self.assertTrue(second.endswith("20260101_000000_clip-2.mp4"))
+
+    def test_free_space_check(self):
+        usage = mock.Mock(free=webui.UPLOAD_SPARE_BYTES + 10)
+        with mock.patch.object(webui.shutil, "disk_usage", return_value=usage):
+            self.assertTrue(webui.has_room_for(self.home, 10))
+            self.assertFalse(webui.has_room_for(self.home, 11))
+        with mock.patch.object(webui.shutil, "disk_usage", side_effect=OSError):
+            self.assertTrue(webui.has_room_for(self.home, 10 ** 15))
 
 
 if __name__ == "__main__":

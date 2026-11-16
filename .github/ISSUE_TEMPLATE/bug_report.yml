@@ -1,0 +1,44 @@
+# ==============================================================================
+#  Script Name      : bug_report.yml
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Issue form for bug reports.
+#  Requirements     : GitHub issue forms
+#  Associated Files : CONTRIBUTING.md, SECURITY.md
+# ==============================================================================
+name: Bug report
+description: Something does not work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problem? Please report it privately instead (see SECURITY.md).
+        **Never paste an API key.**
+  - type: input
+    id: version
+    attributes:
+      label: UVT version
+      description: Output of `uvt --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options: [Android (Termux), Windows, Linux, macOS, Docker, Codespaces, Colab, Windows portable]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Steps, what you expected, and what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log or error output
+      description: The end of `uvt.log` or the terminal output. Keys are not logged, but check anyway.
+      render: text

@@ -1,0 +1,33 @@
+# ==============================================================================
+#  Script Name      : osv-scanner.yml
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Checks the declared dependencies against the OSV
+#                     vulnerability database. Results appear in the Security tab.
+#  Requirements     : GitHub Actions; code scanning (free for public repos)
+#  Associated Files : requirements.txt
+# ==============================================================================
+name: OSV-Scanner
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.3.8
+    with:
+      scan-args: |-
+        --recursive
+        ./

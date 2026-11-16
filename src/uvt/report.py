@@ -313,4 +313,20 @@ def build_report(meta, research, transcript, segments, failure_note=""):
     paragraphs = transcript_paragraphs(segments, transcript)
     for paragraph in paragraphs:
         out.extend([paragraph, ""])
+    out.extend(["---", "", disclaimer(analysed=bool(research))])
     return "\n".join(out).rstrip() + "\n"
+
+
+def disclaimer(analysed):
+    """Return the closing note every report carries.
+
+    AI models can be confidently wrong and speech recognition mishears words,
+    so each report says so where a reader who only skims will still see it.
+    """
+    parts = []
+    if analysed:
+        parts.append("The fact-check above was written by an AI model and can be wrong: "
+                     "check the linked sources before relying on it or sharing it.")
+    parts.append("The transcript was made automatically from a third-party video and may mishear words; "
+                 "the video belongs to its creator.")
+    return "*" + " ".join(parts) + "*"

@@ -7,7 +7,7 @@
                       pipeline, the provider contract, the research engine and
                       the rules that must not regress.
    Requirements     : none (documentation)
-   Associated Files : src/uvt/*, README.md, docs/v1.16.0-handoff.md
+   Associated Files : src/uvt/*, README.md, CHANGELOG.md
   ==============================================================================
 -->
 # Architecture

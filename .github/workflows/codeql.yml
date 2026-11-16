@@ -1,0 +1,43 @@
+# ==============================================================================
+#  Script Name      : codeql.yml
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : CodeQL code scanning for the Python code, the web
+#                     interface's JavaScript and the workflows themselves.
+#                     Results appear in the Security tab.
+#  Requirements     : GitHub Actions; code scanning (free for public repos)
+#  Associated Files : src/, .github/workflows/
+# ==============================================================================
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"                 # weekly, to catch newly published queries
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
