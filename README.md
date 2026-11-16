@@ -77,7 +77,7 @@ the installer remembers it for later installs and **Update UVT**. Open a new ter
 
 To test a Windows install end to end without babysitting it, run the acceptance test (from an Administrator
 window it reopens itself as a normal user first). It asks everything at the start (missing tools, the repository folder and clone URL — SSH by
-default, so an SSH agent such as Bitwarden's works — the install folder with its free space, an API key used only
+default, so your SSH agent handles sign-in — the install folder with its free space, an API key used only
 for this run, a test video),
 then dry-runs and runs the installer, checks `uvt`, the background web interface, one real check and a second install,
 and writes `summary.txt` and `log.txt` to a `UVT-Windows-Test-<time>` folder on the Desktop:

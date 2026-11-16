@@ -23,6 +23,8 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   command, background web interface, one real check and a second install; PASS/FAIL summary on the Desktop). Reopens
   itself as a normal user when started elevated; asks for the repository folder, clone URL (SSH by default) and
   install folder.
+- `scripts/Test-Windows.ps1` defaults to the `main` branch and to the clone it runs from (and that clone's
+  origin, so forks test themselves); otherwise `source\repos` or the profile folder.
 - `install.ps1` remembers a custom `UVT_INSTALL_DIR` as a user variable, so later installs and **Update UVT**
   reinstall to the same folder.
 - **Research engine.** Claims are extracted from the whole transcript (chunked), de-duplicated and ranked; each
@@ -152,10 +154,10 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - Provider error lines show the provider's sentence once instead of repeating status codes around it.
 - Gemini's free tier refused web-search requests with a quota error: UVT now recognises this, switches to its own
   retrieval once, and no longer drops those models for ordinary requests.
-- DuckDuckGo blocked the phone with a "human check" and was asked again for every claim: a failed backend is now
+- DuckDuckGo blocked the device with a "human check" and was asked again for every claim: a failed backend is now
   skipped for the rest of the run, Wikipedia was added as an always-available keyless source, and a claim with no
   retrievable sources gets a clearly labelled verdict from model knowledge instead of "unverifiable".
-- The in-place timer line is kept short so rotating the phone does not leave wrapped fragments behind.
+- The in-place timer line is kept short so rotating a phone does not leave wrapped fragments behind.
 - Default request timeout lowered from 120 to 90 seconds.
 - Facebook titles ("63K views · 28K reactions | ... | page name") are cleaned for the report and the filename.
 - Reloading the web page after Stop (from the notification or the page) showed the browser's "can't be reached"
