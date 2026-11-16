@@ -825,6 +825,16 @@ class WebSessionTests(helpers.IsolatedCase):
         woken = webui.running_session()
         self.assertEqual((woken["standby"], woken["token"]), (False, first["token"]))
 
+    def test_detached_start_never_shows_a_window_on_windows(self):
+        from uvt import standby
+
+        windows = standby.detach_options(True)
+        flags = windows["creationflags"]
+        self.assertTrue(flags & 0x08000000, "CREATE_NO_WINDOW keeps the server's console hidden")
+        self.assertFalse(flags & 0x00000008, "DETACHED_PROCESS would make the venv launcher open a visible console")
+        self.assertNotIn("start_new_session", windows)
+        self.assertEqual(standby.detach_options(False), {"start_new_session": True})
+
     def test_cli_flags(self):
         calls = []
         original_stop, original_bg = webui.stop_running, webui.start_background

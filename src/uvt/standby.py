@@ -213,11 +213,7 @@ def spawn_detached(command, extra_env=None):
     launch = secrets.token_hex(8)
     child_env = dict(os.environ, **(extra_env or {}))
     child_env[LAUNCH_ENV] = launch
-    options = {"stdin": subprocess.DEVNULL, "env": child_env, "close_fds": True}
-    if os.name == "nt":
-        options["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    else:
-        options["start_new_session"] = True           # survives the terminal (and Termux session) closing
+    options = dict(detach_options(os.name == "nt"), stdin=subprocess.DEVNULL, env=child_env, close_fds=True)
     os.makedirs(env.config_dir(), exist_ok=True)
     log_path = os.path.join(env.config_dir(), BACKGROUND_LOG)
     # Owner-only: a server prints its session link into this log.
@@ -226,6 +222,20 @@ def spawn_detached(command, extra_env=None):
         log.flush()
         process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, **options)
     return launch, process
+
+
+def detach_options(windows):
+    """Popen options that let a process outlive the terminal without showing a window.
+
+    Windows: CREATE_NO_WINDOW gives the process its own console that is never shown, and
+    every process it starts shares it. DETACHED_PROCESS (no console at all) is not enough:
+    the virtual environment's python.exe launcher then starts the real interpreter with a
+    new, visible console window, and closing that window stops the web interface.
+    """
+    if windows:
+        return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)}
+    return {"start_new_session": True}                  # survives the terminal (and Termux session) closing
 
 
 def take_launch_id():
