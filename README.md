@@ -72,10 +72,13 @@ git clone https://github.com/id10tmau5/uvt-fact-checker.git "$env:USERPROFILE\uv
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\install.ps1"
 ```
 
-Open a new terminal afterwards and run `uvt --doctor`. Install ffmpeg with `winget install --id Gyan.FFmpeg -e`.
+To install somewhere other than `%LOCALAPPDATA%\UVT` (for example a roomier drive), set `UVT_INSTALL_DIR` first;
+the installer remembers it for later installs and **Update UVT**. Open a new terminal afterwards and run `uvt --doctor`. Install ffmpeg with `winget install --id Gyan.FFmpeg -e`.
 
 To test a Windows install end to end without babysitting it, run the acceptance test (from an Administrator
-window it reopens itself as a normal user first). It asks everything at the start (missing tools, an API key used only for this run, a test video),
+window it reopens itself as a normal user first). It asks everything at the start (missing tools, the repository folder and clone URL — SSH by
+default, so an SSH agent such as Bitwarden's works — the install folder with its free space, an API key used only
+for this run, a test video),
 then dry-runs and runs the installer, checks `uvt`, the background web interface, one real check and a second install,
 and writes `summary.txt` and `log.txt` to a `UVT-Windows-Test-<time>` folder on the Desktop:
 

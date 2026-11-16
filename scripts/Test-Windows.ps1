@@ -3,7 +3,8 @@
 #  Author           : Rocky Cooper (id10tmau5)
 #  Version          : 2.0.0
 #  Description      : Unattended Windows acceptance test for UVT. Asks every
-#                     question up front (missing tools, API key, test video),
+#                     question up front (missing tools, repository folder and
+#                     clone URL, install folder, API key, test video),
 #                     then gets the code, dry-runs and runs install.ps1, checks
 #                     the uvt command, the background web interface, one real
 #                     fact-check and a second install, and writes a PASS/FAIL
@@ -11,15 +12,17 @@
 #  Requirements     : Windows 10/11, Windows PowerShell 5.1+, internet access.
 #                     Started from an Administrator window, it reopens itself
 #                     in a normal-user window (the test must not run elevated).
-#  Associated Files : install.ps1, %LOCALAPPDATA%\UVT\ (install),
+#  Associated Files : install.ps1, %LOCALAPPDATA%\UVT\ (default install;
+#                     UVT_INSTALL_DIR overrides),
 #                     %APPDATA%\UVT\ (settings, web_session.json),
 #                     %USERPROFILE%\UVT_transcripts\ (the test report),
 #                     Desktop\UVT-Windows-Test-<time>\ (log.txt, summary.txt)
 # ==============================================================================
 param(
-    [string]$RepoDir = (Join-Path $env:USERPROFILE 'uvt-fact-checker'),
+    [string]$RepoDir = '',          # empty: ask (an existing clone is offered first)
     [string]$Branch = 'release/v2.0.0',
-    [string]$RepoUrl = 'https://github.com/id10tmau5/uvt-fact-checker.git',
+    [string]$RepoUrl = '',          # empty: ask (SSH by default)
+    [string]$InstallTo = '',        # empty: ask (default %LOCALAPPDATA%\UVT or UVT_INSTALL_DIR)
     [int]$Port = 8787,
     [switch]$Relaunched,
     [switch]$Help
@@ -29,11 +32,19 @@ param(
 $ErrorActionPreference = 'Continue'
 $ScriptVersion = '2.0.0'
 $ScriptPath = $MyInvocation.MyCommand.Path
-$InstallDir = Join-Path $env:LOCALAPPDATA 'UVT'
-if ($env:UVT_INSTALL_DIR) { $InstallDir = $env:UVT_INSTALL_DIR }
+# Only the options given on the command line are passed on when the script reopens itself.
+$BoundOptions = @{}
+foreach ($name in $PSBoundParameters.Keys) { $BoundOptions[$name] = $PSBoundParameters[$name] }
+$SshUrl = 'git@github.com:id10tmau5/uvt-fact-checker.git'
+$HttpsUrl = 'https://github.com/id10tmau5/uvt-fact-checker.git'
+$RepoName = 'uvt-fact-checker'
+$MinFreeGB = 4                                 # PyTorch, Whisper and the Python environment need about 2-3 GB
 $ConfigDir = Join-Path $env:APPDATA 'UVT'
-$UvtCmd = Join-Path $InstallDir 'bin\uvt.cmd'
-$BinDir = Join-Path $InstallDir 'bin'
+$IncludeUpdateCheck = $true
+# Set by Set-InstallDir once the install folder is chosen.
+$InstallDir = ''
+$BinDir = ''
+$UvtCmd = ''
 $DefaultVideo = 'https://www.youtube.com/watch?v=jNQXAC9IVRw'
 $Providers = @(
     @{ Id = 'gemini'; Label = 'Google / Gemini' },
@@ -58,7 +69,8 @@ Run it from any PowerShell window (an Administrator window reopens it as a norma
 Every question is asked at the start; after that it runs on its own (about 20-45 minutes,
 mostly the PyTorch download) and writes Desktop\UVT-Windows-Test-<time>\summary.txt and log.txt.
 
-Options: -RepoDir <folder>  -Branch <name>  -RepoUrl <url>  -Port <number>  -Help
+Options: -RepoDir <folder>  -RepoUrl <url>  -InstallTo <folder>  -Branch <name>  -Port <number>  -Help
+Folders and the clone URL left out are asked for at the start.
 (-Relaunched is set internally on the normal-user copy.)
 "@
 }
@@ -68,7 +80,7 @@ function Write-Status {
     param([string]$Tag, [string]$Message)
     $color = 'Gray'
     if ($Tag -eq 'PASS' -or $Tag -eq 'OK') { $color = 'Green' }
-    elseif ($Tag -eq 'WARN') { $color = 'Yellow' }
+    elseif ($Tag -eq 'WARN' -or $Tag -eq 'SKIP') { $color = 'Yellow' }
     elseif ($Tag -eq 'FAIL' -or $Tag -eq 'ERROR') { $color = 'Red' }
     elseif ($Tag -eq 'STEP') { $color = 'Cyan' }
     Write-Host ("[{0}] {1}" -f $Tag, $Message) -ForegroundColor $color
@@ -125,8 +137,13 @@ function Start-AsNormalUser {
     $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
     # cmd.exe expands %; double it so paths are passed through unchanged.
     $quote = { param([string]$Text) '"' + $Text.Replace('%', '%%') + '"' }
-    $command = '{0} -NoProfile -ExecutionPolicy Bypass -File {1} -Relaunched -RepoDir {2} -Branch {3} -RepoUrl {4} -Port {5}' -f `
-        (& $quote $powershell), (& $quote $ScriptPath), (& $quote $RepoDir.TrimEnd('\')), (& $quote $Branch), (& $quote $RepoUrl), $Port
+    $command = '{0} -NoProfile -ExecutionPolicy Bypass -File {1} -Relaunched' -f (& $quote $powershell), (& $quote $ScriptPath)
+    foreach ($name in @('RepoDir', 'RepoUrl', 'InstallTo', 'Branch', 'Port')) {
+        if ($BoundOptions.ContainsKey($name)) {
+            # A trailing \ before the closing quote would escape it.
+            $command += (' -{0} {1}' -f $name, (& $quote ([string]$BoundOptions[$name]).TrimEnd('\')))
+        }
+    }
     $lines = @(
         '@echo off',
         'title UVT Windows test (normal user)',
@@ -254,28 +271,144 @@ function Invoke-Preflight {
             [void](Install-WithWinget -Id 'Gyan.FFmpeg' -Name 'ffmpeg')
         }
     }
-    return (Get-Code)
+    Select-RepoDir
+    if (-not (Get-Code)) { return $false }
+    Select-InstallDir
+    return $true
+}
+
+# Point $InstallDir, $BinDir and $UvtCmd at a folder, and pass it to install.ps1.
+function Set-InstallDir {
+    param([string]$Folder)
+    $script:InstallDir = $Folder.TrimEnd('\')
+    $script:BinDir = Join-Path $script:InstallDir 'bin'
+    $script:UvtCmd = Join-Path $script:BinDir 'uvt.cmd'
+    $default = Join-Path $env:LOCALAPPDATA 'UVT'
+    if ($script:InstallDir -ieq $default) { Remove-Item Env:\UVT_INSTALL_DIR -ErrorAction SilentlyContinue }
+    else { $env:UVT_INSTALL_DIR = $script:InstallDir }
+}
+
+# Return the free space in GB on the drive that holds a folder (it need not exist yet).
+function Get-FreeGB {
+    param([string]$Folder)
+    try {
+        $root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Folder))
+        return [math]::Round((New-Object IO.DriveInfo($root)).AvailableFreeSpace / 1GB, 1)
+    }
+    catch { return -1 }
+}
+
+# Choose the repository folder: an option, an existing clone, or a typed folder.
+function Select-RepoDir {
+    if ($RepoDir) { $script:RepoDir = $RepoDir.TrimEnd('\'); return }
+    $candidates = @(
+        (Join-Path $env:USERPROFILE ('Git\repos\' + $RepoName)),
+        (Join-Path $env:USERPROFILE ('source\repos\' + $RepoName)),
+        (Join-Path $env:USERPROFILE $RepoName)
+    )
+    $default = ''
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath (Join-Path $candidate '.git')) { $default = $candidate; break }
+    }
+    if (-not $default) {
+        $default = $candidates[2]
+        foreach ($parent in @((Join-Path $env:USERPROFILE 'Git\repos'), (Join-Path $env:USERPROFILE 'source\repos'))) {
+            if (Test-Path -LiteralPath $parent) { $default = Join-Path $parent $RepoName; break }
+        }
+    }
+    $answer = Read-Host ("Repository folder (an existing clone is updated, otherwise it is cloned there) [{0}]" -f $default)
+    if ([string]::IsNullOrWhiteSpace($answer)) { $answer = $default }
+    $script:RepoDir = $answer.Trim().Trim('"').TrimEnd('\')
+}
+
+# Choose where UVT is installed, showing the free space (the default is on C:).
+function Select-InstallDir {
+    $default = Join-Path $env:LOCALAPPDATA 'UVT'
+    if ($env:UVT_INSTALL_DIR) { $default = $env:UVT_INSTALL_DIR }
+    $folder = $InstallTo
+    while ($true) {
+        if (-not $folder) {
+            Write-Host ("UVT installs to {0} by default ({1} GB free there; it needs about {2} GB)." -f $default, (Get-FreeGB $default), $MinFreeGB)
+            $folder = Read-Host ("Install folder [{0}]" -f $default)
+            if ([string]::IsNullOrWhiteSpace($folder)) { $folder = $default }
+        }
+        $folder = $folder.Trim().Trim('"')
+        $free = Get-FreeGB $folder
+        if ($free -lt 0 -or $free -ge $MinFreeGB) { break }
+        Write-Status 'WARN' ("Only {0} GB free on that drive; the install may run out of space." -f $free)
+        if (Confirm-Choice 'Use it anyway?' $false) { break }
+        $folder = ''
+    }
+    Set-InstallDir $folder
+    if ($env:UVT_INSTALL_DIR) {
+        # Keep pip's download cache off C: too; it is not needed again after the install.
+        $env:PIP_NO_CACHE_DIR = '1'
+        Write-Status 'OK' ("Installing to {0} (install.ps1 remembers it in the user variable UVT_INSTALL_DIR)." -f $InstallDir)
+    }
+    else { Write-Status 'OK' ("Installing to {0}." -f $InstallDir) }
+}
+
+# Run git attached to this window (not captured), so SSH agents, host-key questions and
+# sign-in windows can talk to you. Returns git's exit code.
+function Invoke-Git {
+    param([string[]]$Arguments)
+    Write-Host ('> git ' + ($Arguments -join ' ')) -ForegroundColor DarkGray
+    & git @Arguments | Out-Host          # Out-Host: git's output must not become this function's return value
+    return $LASTEXITCODE
+}
+
+# Print what to check when git cannot reach GitHub.
+function Write-GitHint {
+    param([string]$Url)
+    if ($Url -match '^(git@|ssh://)') {
+        Write-Host '  SSH checklist: the SSH agent (e.g. Bitwarden) is running and unlocked; git uses Windows OpenSSH'
+        Write-Host '  so it can reach that agent:  git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe'
+        Write-Host '  Test it with:  ssh -T git@github.com'
+    }
+    else {
+        Write-Host '  HTTPS needs a credential helper or token. To use your SSH key instead, run this again and'
+        Write-Host ("  enter {0} as the clone URL." -f $SshUrl)
+    }
 }
 
 # Clone the repository or bring an existing clone to the test branch. Returns $true on success.
 function Get-Code {
     if (Test-Path -LiteralPath (Join-Path $RepoDir '.git')) {
-        Write-Status 'INFO' ("Updating {0} to {1}..." -f $RepoDir, $Branch)
+        $origin = (& git -C $RepoDir remote get-url origin 2>$null)
+        Write-Status 'INFO' ("Updating {0} ({1}) to {2}..." -f $RepoDir, $origin, $Branch)
         $dirty = (& git -C $RepoDir status --porcelain --untracked-files=no 2>$null)
-        if ($dirty) { Write-Status 'ERROR' ("{0} has local changes; commit or discard them first." -f $RepoDir); return $false }
-        if ((Invoke-Native -Exe 'git' -Arguments @('-C', $RepoDir, 'fetch', 'origin')).Code -ne 0) { return $false }
-        if ((Invoke-Native -Exe 'git' -Arguments @('-C', $RepoDir, 'checkout', $Branch)).Code -ne 0) { return $false }
-        if ((Invoke-Native -Exe 'git' -Arguments @('-C', $RepoDir, 'pull', '--ff-only')).Code -ne 0) { return $false }
+        if ($dirty) { Write-Status 'ERROR' ("{0} has local changes; commit or stash them first." -f $RepoDir); return $false }
+        foreach ($step in @(@('fetch', 'origin'), @('checkout', $Branch), @('pull', '--ff-only'))) {
+            if ((Invoke-Git (@('-C', $RepoDir) + $step)) -ne 0) { Write-GitHint $origin; return $false }
+        }
     }
     else {
-        Write-Status 'INFO' ("Cloning {0} into {1} (sign in if a window asks)..." -f $Branch, $RepoDir)
-        if ((Invoke-Native -Exe 'git' -Arguments @('clone', '-b', $Branch, $RepoUrl, $RepoDir)).Code -ne 0) {
-            Write-Status 'ERROR' 'Clone failed. If the repository is private: winget install --id GitHub.cli -e ; gh auth login -h github.com -p https -w'
+        $url = $RepoUrl
+        if (-not $url) {
+            Write-Host 'Clone URL: 1. SSH (your SSH key / agent)  2. HTTPS'
+            $answer = Read-Host ("Choose 1 or 2, or paste a URL [1 = {0}]" -f $SshUrl)
+            if ([string]::IsNullOrWhiteSpace($answer) -or $answer.Trim() -eq '1') { $url = $SshUrl }
+            elseif ($answer.Trim() -eq '2') { $url = $HttpsUrl }
+            else { $url = $answer.Trim() }
+        }
+        $parent = Split-Path -Parent $RepoDir
+        if ($parent -and -not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        Write-Status 'INFO' ("Cloning {0} into {1} (approve your SSH key or sign in if asked)..." -f $Branch, $RepoDir)
+        if ((Invoke-Git @('clone', '-b', $Branch, $url, $RepoDir)) -ne 0) {
+            Write-Status 'ERROR' 'Clone failed.'
+            Write-GitHint $url
             return $false
         }
     }
     $head = (& git -C $RepoDir log --oneline -1 2>$null)
     Write-Status 'OK' ("Code: {0}" -f $head)
+    $origin = (& git -C $RepoDir remote get-url origin 2>$null)
+    if ($origin -match '^(git@|ssh://)') {
+        Write-Host ''
+        Write-Host 'Step 4 runs "Check for updates", which does one unattended git fetch with your SSH key.'
+        Write-Host 'If your SSH agent asks to approve each use while you are away, that step times out and shows FAIL.'
+        $script:IncludeUpdateCheck = Confirm-Choice 'Include the update check?' $true
+    }
     return $true
 }
 
@@ -366,8 +499,10 @@ function Test-WebInterface {
     try { $page = Invoke-WebRequest -Uri ('http://127.0.0.1:{0}/' -f $session.port) -UseBasicParsing -TimeoutSec 15 } catch { $page = $null }
     if ($null -ne $state -and $page -and $page.Content -match 'UVT Fact Checker') { Add-Result '4 Web page and API' 'PASS' 'page served; API answers with the token' }
     else { Add-Result '4 Web page and API' 'FAIL' 'page or /api/state did not answer' }
-    $update = Invoke-Web -Path '/api/update/check' -Method 'Post'
-    if ($null -eq $update) { Add-Result '4 Update check' 'FAIL' 'POST /api/update/check failed (see log)' }
+    $update = $null
+    if ($IncludeUpdateCheck) { $update = Invoke-Web -Path '/api/update/check' -Method 'Post' }
+    if (-not $IncludeUpdateCheck) { Add-Result '4 Update check' 'SKIP' 'skipped at the start (unattended SSH key use)' }
+    elseif ($null -eq $update) { Add-Result '4 Update check' 'FAIL' 'POST /api/update/check failed (see log)' }
     elseif ($update.error) { Add-Result '4 Update check' 'FAIL' $update.error }
     elseif ($update.source_dir -and ((Resolve-Path -LiteralPath $update.source_dir).Path.TrimEnd('\') -ieq (Resolve-Path -LiteralPath $RepoDir).Path.TrimEnd('\'))) {
         Add-Result '4 Update check' 'PASS' ("source {0}; branch {1}; behind {2}" -f $update.source_dir, $update.branch, $update.behind)
@@ -439,12 +574,13 @@ function Write-Summary {
     $lines = New-Object System.Collections.Generic.List[string]
     $lines.Add(("UVT Windows test {0} - {1}" -f $ScriptVersion, (Get-Date -Format 'yyyy-MM-dd HH:mm')))
     $lines.Add(("Windows {0}; PowerShell {1}; took {2} min" -f [Environment]::OSVersion.Version, $PSVersionTable.PSVersion, [math]::Round(((Get-Date) - $Started).TotalMinutes, 1)))
+    $lines.Add(("Repository: {0}; install folder: {1}" -f $RepoDir, $InstallDir))
     $lines.Add('')
     foreach ($row in $Results) { $lines.Add(("{0,-5} {1,-24} {2}" -f $row.Status, $row.Step, $row.Detail)) }
     $failed = @($Results | Where-Object { $_.Status -eq 'FAIL' }).Count
     $warned = @($Results | Where-Object { $_.Status -eq 'WARN' }).Count
     $lines.Add('')
-    $lines.Add(("{0} passed, {1} warnings, {2} failed" -f (@($Results | Where-Object { $_.Status -eq 'PASS' }).Count), $warned, $failed))
+    $lines.Add(("{0} passed, {1} warnings, {2} failed, {3} skipped" -f (@($Results | Where-Object { $_.Status -eq 'PASS' }).Count), $warned, $failed, (@($Results | Where-Object { $_.Status -eq 'SKIP' }).Count)))
     if ($Report) { $lines.Add(("Report: {0}" -f $Report)) }
     $lines.Add('Still worth a quick look by hand: open the web page with "uvt --gui" and click around.')
     $path = Join-Path $Folder 'summary.txt'

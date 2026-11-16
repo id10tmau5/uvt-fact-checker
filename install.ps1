@@ -185,6 +185,20 @@ function Add-UserPath {
     Write-Status 'OK' ("Added {0} to your PATH. Open a new terminal to use the 'uvt' command." -f $Folder)
 }
 
+# Remember a custom install folder (UVT_INSTALL_DIR) for this user, so later installs and
+# "Update UVT" in the web interface reinstall to the same place instead of the default.
+function Save-InstallDir {
+    if (-not $env:UVT_INSTALL_DIR) { return }
+    $saved = [Environment]::GetEnvironmentVariable('UVT_INSTALL_DIR', 'User')
+    if ($saved -eq $InstallDir) { return }
+    if ($DryRun) {
+        Write-Status 'DRY-RUN' ("remember UVT_INSTALL_DIR={0} for this user" -f $InstallDir)
+        return
+    }
+    [Environment]::SetEnvironmentVariable('UVT_INSTALL_DIR', $InstallDir, 'User')
+    Write-Status 'OK' ("Remembered the install folder {0} (user variable UVT_INSTALL_DIR)." -f $InstallDir)
+}
+
 # Tell the user about anything left to do by hand.
 function Write-Result {
     if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
@@ -210,6 +224,7 @@ function Invoke-Main {
     $env:UVT_SOURCE_DIR = $ScriptDir     # lets "Update UVT" in the web interface find this checkout
     Invoke-Step -Exe $runtime -Arguments @($installed, '--install')
     Add-UserPath -Folder $binDir
+    Save-InstallDir
     Write-Result
     return 0
 }
