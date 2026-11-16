@@ -220,12 +220,14 @@ never sent back to the browser. Tabs:
 | **System** | **Update UVT** (check the repository, list new commits, install; the page reconnects after the automatic restart; shows last checked and last updated), model and search **holds** with countdowns (clear one or all), health check, diagnostics bundle download, **Stop** (keeps a Start button) or **Shut down completely**, and **Rebuild / Clear offline copy**. |
 
 The session link is kept in `web_session.json` (owner-only) and in the browser, so a closed tab can be reopened at `http://127.0.0.1:8787`; if the browser lost it, tap the widget or run `uvt --gui` again: a running server is reused, not restarted. **New session link** (System) invalidates every old link.
-**Stop and Start without the widget.** In background mode (the widget, `--background`), **Stop** — in the page or the
-notification — leaves a small standby listener (about 20–25 MB, no wake lock) that serves only the page, Start and Shut
+**Stop and Start without the widget.** On every platform, **Stop** — in the page or (Android) the notification — leaves
+a small standby listener (about 20–25 MB, no wake lock) that serves only the page, Start and Shut
 down. The page then shows **Start UVT**, which brings everything back in place, and the notification changes to
 *stopped* with **Start** and **Shut down** buttons (tapping it starts UVT and opens the page). **Shut down completely**
 ends everything; the notification then says *off* and its **Start** button (or the widget) starts it again. A tab left
-open reconnects by itself in every case. A foreground `uvt --gui` (and Windows) always shuts down fully.
+open reconnects by itself in every case. After Start the web interface runs in the background, even if it was first
+started in a terminal (that terminal returns to its prompt at Stop). Ctrl+C in the terminal and `uvt --gui --stop`
+shut down completely.
 
 **Offline copy.** After the first visit the browser keeps a copy of the page (never reports or keys), so a reload while
 UVT is fully off shows UVT's "not running" screen instead of an error page. **Rebuild** and **Clear** it in System (Clear

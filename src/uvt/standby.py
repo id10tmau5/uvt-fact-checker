@@ -4,12 +4,12 @@
 #  Version          : 2.0.0
 #  Description      : The web interface's standby listener and the pieces it
 #                     shares with webui.py (session file, Host check, response
-#                     headers, the offline service worker). After Stop, a
-#                     background web interface becomes this small listener so
-#                     the page (and the notification) can start it again with
-#                     one tap. It imports only the standard library and UVT's
-#                     lean modules, and answers nothing but the page, a ping,
-#                     Start and Shut down.
+#                     headers, the offline service worker, detached start).
+#                     After Stop, the web interface starts this small listener
+#                     as a separate process and exits, so the page (and the
+#                     notification) can start it again with one tap. It imports
+#                     only the standard library and UVT's lean modules, and
+#                     answers nothing but the page, a ping, Start and Shut down.
 #  Requirements     : Python 3.9+
 #  Associated Files : webui.py (the full server), webui.html (the page),
 #                     notify.py (notifications), integrate.py (app command)
@@ -23,6 +23,7 @@ import pkgutil
 import secrets
 import shlex
 import socket
+import subprocess
 import threading
 import time
 import urllib.error
@@ -35,6 +36,8 @@ from . import APP_NAME, __version__, env, integrate, notify
 SESSION_FILE = "web_session.json"
 BACKGROUND_ENV = "UVT_WEB_BACKGROUND"
 TOKEN_ENV = "UVT_WEB_TOKEN"          # hands the session token to a restarted or woken server
+LAUNCH_ENV = "UVT_WEB_LAUNCH"        # identifies one detached start, recorded in the session file
+BACKGROUND_LOG = "web.log"
 STANDBY_ARG = "--web-standby"        # internal: handled by __main__.py before the CLI loads
 SERVICE_WORKER = b"""'use strict';
 // UVT offline copy: only the page itself is kept, never API answers or reports.
@@ -200,9 +203,34 @@ def shell_command(*extra):
     return " ".join(shlex.quote(part) for part in uvt_command(*extra))
 
 
-def standby_supported(background):
-    """Standby replaces the process in place, which only works where exec keeps the process (not Windows)."""
-    return background and os.name != "nt"
+def spawn_detached(command, extra_env=None):
+    """Start a UVT process that outlives this one (and the terminal). Returns (launch id, Popen).
+
+    The launch id lets the caller find the new process in the session file. Process ids
+    cannot be compared: on Windows a virtual environment's python.exe is a launcher that
+    runs the real interpreter as a child with another pid.
+    """
+    launch = secrets.token_hex(8)
+    child_env = dict(os.environ, **(extra_env or {}))
+    child_env[LAUNCH_ENV] = launch
+    options = {"stdin": subprocess.DEVNULL, "env": child_env, "close_fds": True}
+    if os.name == "nt":
+        options["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        options["start_new_session"] = True           # survives the terminal (and Termux session) closing
+    os.makedirs(env.config_dir(), exist_ok=True)
+    log_path = os.path.join(env.config_dir(), BACKGROUND_LOG)
+    # Owner-only: a server prints its session link into this log.
+    with os.fdopen(os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as log:
+        log.write("\n=== %s starting %s ===\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), " ".join(command[-6:])))
+        log.flush()
+        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, **options)
+    return launch, process
+
+
+def take_launch_id():
+    """Return (and clear) the launch id this process was started with, or ''."""
+    return os.environ.pop(LAUNCH_ENV, "")
 
 
 def show_off_notification():
@@ -294,44 +322,42 @@ class Standby:
         return self.action or "shutdown"
 
 
-def wake_command(host, port):
-    """Return the command that replaces the standby with the full web interface."""
-    return uvt_command("--gui", "--host", host, "--port", str(port), "--no-browser")
+def start_full_server(host, port, token):
+    """Start the full web interface as a separate background process (Start from standby)."""
+    command = uvt_command("--gui", "--host", host, "--port", str(port), "--no-browser")
+    return spawn_detached(command, {TOKEN_ENV: token, BACKGROUND_ENV: "1"})
 
 
 def main(argv):
     """Entry point for '<uvt> --web-standby HOST PORT' (token in UVT_WEB_TOKEN). Returns an exit code."""
     token = os.environ.pop(TOKEN_ENV, "") or load_session().get("token") or ""
+    launch = take_launch_id()
     if len(argv) != 2 or not token:
         return 2
     host, port = argv[0], int(argv[1])
     standby = None
-    for _ in range(20):                       # the full server's socket may take a moment to close
+    for _ in range(40):                       # the full server's socket may take a moment to close
         try:
             standby = Standby(host, port, token)
             break
         except OSError:
             time.sleep(0.25)
     if standby is None:
-        forget_server()
         show_off_notification()
         return 1
-    save_session({"token": token, "host": host, "port": port, "pid": os.getpid(),
+    save_session({"token": token, "host": host, "port": port, "pid": os.getpid(), "launch": launch,
                   "started": int(time.time()), "background": True, "standby": True})
     url = link_for(host, port, token)
     notify.web_standby_notification(url, shell_command("--gui", "--background"),
                                     shell_command("--gui", "--background", "--no-browser"),
                                     shell_command("--gui", "--stop"))
     action = standby.run()
+    forget_server()                           # before the new server writes its own session
     if action == "start":
-        command = wake_command(host, port)
-        os.environ[TOKEN_ENV] = token
-        os.environ[BACKGROUND_ENV] = "1"
-        save_session({"token": token})       # the woken server must not mistake this process for a running one
         try:
-            os.execv(command[0], command)
+            start_full_server(host, port, token)
+            return 0
         except OSError:
             pass
-    forget_server()
     show_off_notification()
     return 0
