@@ -1,0 +1,18 @@
+# ==============================================================================
+#  Script Name      : requirements.txt
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Python packages UVT needs outside Android, with minimum
+#                     versions. Used by the Docker image, the Codespaces dev
+#                     container, the Colab notebook, the portable Windows build
+#                     and the OSV-Scanner dependency check. install.sh and
+#                     install.ps1 install the same packages with the same floors.
+#                     PyTorch comes with openai-whisper (CPU-only builds are
+#                     installed first where size matters).
+#  Requirements     : Python 3.9+, pip
+#  Associated Files : install.sh, install.ps1, Dockerfile, .devcontainer/,
+#                     notebooks/UVT_Colab.ipynb, scripts/build_portable.ps1
+# ==============================================================================
+yt-dlp>=2025.10.22
+openai-whisper>=20240930
+cryptography>=42.0

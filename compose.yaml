@@ -1,0 +1,28 @@
+# ==============================================================================
+#  Script Name      : compose.yaml
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Runs the UVT web interface in a container:
+#                     'docker compose up -d', then open the link printed by
+#                     'docker compose logs uvt'. Reachable from this computer
+#                     only; data persists in the uvt-data volume.
+#  Requirements     : Docker with the compose plugin (or podman-compose)
+#  Associated Files : Dockerfile, .dockerignore, README.md (Docker section)
+# ==============================================================================
+services:
+  uvt:
+    build: .
+    image: uvt-fact-checker:2.0.0
+    ports:
+      - "127.0.0.1:8787:8787"         # this computer only; never publish to 0.0.0.0 without a reverse proxy
+    volumes:
+      - uvt-data:/data
+    environment:
+      # Optional: keys from your shell for this container only (otherwise use the Keys tab).
+      - UVT_KEY_GEMINI=${UVT_KEY_GEMINI:-}
+      - UVT_KEY_OPENAI=${UVT_KEY_OPENAI:-}
+      - UVT_KEY_ANTHROPIC=${UVT_KEY_ANTHROPIC:-}
+    restart: unless-stopped
+
+volumes:
+  uvt-data: {}

@@ -115,7 +115,7 @@ def install_fake_media_modules(transcript=TRANSCRIPT):
                     "segments": [{"start": 0.0, "end": 30.0, "text": " " + transcript[:60]},
                                  {"start": 30.0, "end": 70.0, "text": transcript[60:]}]}
 
-    whisper.load_model = lambda size, device="cpu": setattr(whisper, "last_model", (size, device)) or FakeModel()
+    whisper.load_model = lambda size, device="cpu", download_root=None: setattr(whisper, "last_model", (size, device)) or FakeModel()
 
     yt_dlp = types.ModuleType("yt_dlp")
 

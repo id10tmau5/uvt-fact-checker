@@ -1,0 +1,12 @@
+# Only the app sources, its build script and requirements go into the image.
+.git
+.github
+.devcontainer
+dist
+tests
+docs
+assets
+samples
+notebooks
+**/__pycache__
+**/*.pyc

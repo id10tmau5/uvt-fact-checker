@@ -280,7 +280,7 @@ class DepsTests(unittest.TestCase):
             flat = [" ".join(c) for c in commands]
             self.assertTrue(any("python-numpy python-torch" in c for c in flat))             # native Termux packages kept
             self.assertEqual(flat[0], "pkg upgrade -y")                                      # never a partial upgrade
-            self.assertTrue(any(c.endswith("--no-deps openai-whisper") for c in flat))
+            self.assertTrue(any(c.endswith("--no-deps openai-whisper>=20240930") for c in flat))
             self.assertFalse(any("numba" in c for c in flat))                                # Numba is never installed
             env.IS_TERMUX, env.in_virtualenv = False, lambda: False
             commands, notes = deps.repair_plan()
@@ -289,7 +289,7 @@ class DepsTests(unittest.TestCase):
             self.assertFalse(any("sudo" in " ".join(c) for c in commands))
             env.in_virtualenv = lambda: True
             commands, _ = deps.repair_plan()
-            self.assertIn("openai-whisper", commands[0])
+            self.assertIn("openai-whisper>=20240930", commands[0])
         finally:
             env.IS_TERMUX, env.IS_WINDOWS, env.in_virtualenv = saved
 

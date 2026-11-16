@@ -689,6 +689,9 @@ def _open_existing(session, host, open_browser, label):
             return 1
     url = link_for(session.get("host", host), session["port"], session["token"])
     console.plain("[OK]".ljust(console.TAG_WIDTH) + label + url)      # not logged: the link carries the token
+    forwarded = standby_mod.codespaces_link(session["port"], session["token"])
+    if forwarded:
+        console.plain("[OK]".ljust(console.TAG_WIDTH) + "Open in Codespaces: " + forwarded)
     if open_browser:
         notify.open_url(url)
     return 0
@@ -740,6 +743,9 @@ def start_background(host, port, open_browser=True, wait=25):
         if session and session.get("launch") == launch and not session.get("standby"):
             url = link_for(host, session["port"], session["token"])
             console.plain("[OK]".ljust(console.TAG_WIDTH) + "Running in the background: " + url)   # not logged: token
+            forwarded = standby_mod.codespaces_link(session["port"], session["token"])
+            if forwarded:
+                console.plain("[OK]".ljust(console.TAG_WIDTH) + "Open in Codespaces: " + forwarded)
             console.info("This terminal can be closed. Stop it from the page (System tab), the notification, or 'uvt --gui --stop'.")
             if open_browser:
                 notify.open_url(url)
@@ -803,6 +809,9 @@ def serve(host, port, keystore, open_browser=True):
         console.banner(__version__)
     console.section("UVT Web Interface")
     console.plain("[OK]".ljust(console.TAG_WIDTH) + "Open: " + url)      # not logged: the link carries the session token
+    forwarded = standby_mod.codespaces_link(actual_port, state.token)
+    if forwarded:
+        console.plain("[OK]".ljust(console.TAG_WIDTH) + "Codespaces: " + forwarded)   # not logged: carries the token
     if host in ("0.0.0.0", "::"):
         address = lan_address()
         console.warn("Listening on your whole network. Anyone with the link below can start jobs and change keys; "
