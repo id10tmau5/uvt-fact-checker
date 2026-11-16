@@ -21,36 +21,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>UVT Fact Checker</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="__UVT_LOGO__" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<meta name="theme-color" content="#0F1A2E">
 <style>
 :root{
-  --bg:#eef1f5;--panel:#ffffff;--panel2:#f6f8fb;--ink:#141a22;--muted:#5d6876;--faint:#8a95a3;--line:#dde2e9;
-  --accent:#2563eb;--accent2:#7c3aed;--accent-ink:#fff;--focus:#93c5fd;
-  --ok:#16a34a;--ok-soft:#dcfce7;--warn:#d97706;--warn-soft:#fef3c7;--bad:#dc2626;--bad-soft:#fee2e2;--info:#0891b2;
-  --grey:#9aa4b2;--code:#eef2f7;--shadow:0 1px 2px rgba(16,24,40,.06),0 6px 18px rgba(16,24,40,.06);
+  /* Colours: assets/brand/palette.json ('Trust & clarity'); every text pair meets WCAG AA (tests/test_brand.py). */
+  --bg:#F3F5F9;--panel:#FFFFFF;--panel2:#F7F9FC;--ink:#0F1A2E;--muted:#4A5568;--faint:#5F6B7C;--line:#D5DCE6;--accent:#2546C8;--accent2:#5B3FD1;--accent-ink:#FFFFFF;--focus:#2546C8;--ok:#0B7A6E;--ok-soft:#DDF5F1;--warn:#9A5B00;--warn-soft:#FDF0D5;--bad:#B42318;--bad-soft:#FDE4E1;--info:#0B6BA8;--info-soft:#DDEFFB;--grey:#6B7685;--code:#EEF2F7;--shadow:0 1px 2px rgba(15,26,46,.06),0 6px 18px rgba(15,26,46,.07);
   --r:14px;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Roboto Mono",monospace;
 }
-@media (prefers-color-scheme:dark){:root{
-  --bg:#0c1016;--panel:#141a22;--panel2:#1a212b;--ink:#e6ebf1;--muted:#9aa6b4;--faint:#6f7b89;--line:#26303c;
-  --accent:#5b8def;--accent2:#a78bfa;--accent-ink:#0b1220;--focus:#1e3a8a;
-  --ok:#34d399;--ok-soft:#0f2e22;--warn:#fbbf24;--warn-soft:#33270b;--bad:#f87171;--bad-soft:#3a1515;--info:#22d3ee;
-  --grey:#4b5563;--code:#1f2731;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.25);
-}}
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0c1016;--panel:#141a22;--panel2:#1a212b;--ink:#e6ebf1;--muted:#9aa6b4;--faint:#6f7b89;--line:#26303c;--accent:#5b8def;--accent2:#a78bfa;--accent-ink:#0b1220;--focus:#1e3a8a;--ok:#34d399;--ok-soft:#0f2e22;--warn:#fbbf24;--warn-soft:#33270b;--bad:#f87171;--bad-soft:#3a1515;--info:#22d3ee;--grey:#4b5563;--code:#1f2731;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.25)}
-:root[data-theme=light]{--bg:#eef1f5;--panel:#ffffff;--panel2:#f6f8fb;--ink:#141a22;--muted:#5d6876;--faint:#8a95a3;--line:#dde2e9;--accent:#2563eb;--accent2:#7c3aed;--accent-ink:#fff;--focus:#93c5fd;--ok:#16a34a;--ok-soft:#dcfce7;--warn:#d97706;--warn-soft:#fef3c7;--bad:#dc2626;--bad-soft:#fee2e2;--info:#0891b2;--grey:#9aa4b2;--code:#eef2f7}
+@media (prefers-color-scheme:dark){:root{--bg:#0A1020;--panel:#111A2E;--panel2:#16213A;--ink:#E8EDF6;--muted:#A9B4C6;--faint:#8E9AAF;--line:#26334D;--accent:#7C93FF;--accent2:#A48BFF;--accent-ink:#0A1020;--focus:#9DB0FF;--ok:#34D3BE;--ok-soft:#0D2E2B;--warn:#F5B94A;--warn-soft:#33270B;--bad:#FF8A80;--bad-soft:#3A1717;--info:#5CC8FF;--info-soft:#0B2A3D;--grey:#7E8AA0;--code:#1A2540;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}}
+:root[data-theme=light]{color-scheme:light;--bg:#F3F5F9;--panel:#FFFFFF;--panel2:#F7F9FC;--ink:#0F1A2E;--muted:#4A5568;--faint:#5F6B7C;--line:#D5DCE6;--accent:#2546C8;--accent2:#5B3FD1;--accent-ink:#FFFFFF;--focus:#2546C8;--ok:#0B7A6E;--ok-soft:#DDF5F1;--warn:#9A5B00;--warn-soft:#FDF0D5;--bad:#B42318;--bad-soft:#FDE4E1;--info:#0B6BA8;--info-soft:#DDEFFB;--grey:#6B7685;--code:#EEF2F7;--shadow:0 1px 2px rgba(15,26,46,.06),0 6px 18px rgba(15,26,46,.07)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0A1020;--panel:#111A2E;--panel2:#16213A;--ink:#E8EDF6;--muted:#A9B4C6;--faint:#8E9AAF;--line:#26334D;--accent:#7C93FF;--accent2:#A48BFF;--accent-ink:#0A1020;--focus:#9DB0FF;--ok:#34D3BE;--ok-soft:#0D2E2B;--warn:#F5B94A;--warn-soft:#33270B;--bad:#FF8A80;--bad-soft:#3A1717;--info:#5CC8FF;--info-soft:#0B2A3D;--grey:#7E8AA0;--code:#1A2540;--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
 button,input,select,textarea{font:inherit;color:inherit}
 a{color:var(--accent)}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.skip{position:absolute;left:8px;top:-60px;z-index:50;padding:8px 14px;border-radius:10px;background:var(--ink);color:var(--panel);text-decoration:none;font-weight:700}
+.skip:focus{top:8px}
+.sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 .hidden{display:none!important}
 .muted{color:var(--muted)}.faint{color:var(--faint)}.small{font-size:13px}.mono{font-family:var(--mono)}
 /* header */
 .top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:10px;padding:10px 16px 6px;max-width:980px;margin:0 auto}
-.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;display:grid;place-items:center;font-weight:800;font-size:12px;letter-spacing:.5px;flex:none}
+.logo{width:34px;height:34px;flex:none;display:block}
 .brand h1{font-size:17px;margin:0;line-height:1.2}
 .brand .sub{font-size:12px;color:var(--muted)}
 .brand .grow{flex:1}
@@ -71,7 +70,7 @@ main{max-width:980px;margin:0 auto;padding:14px 12px 90px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .spread{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 label.field{display:block;font-size:13px;color:var(--muted);margin:0 0 4px;font-weight:600}
-input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);outline:none}
+input[type=text],input[type=password],input[type=number],input[type=search],select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 20%,transparent)}
 textarea{resize:vertical;min-height:70px}
 .check{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
@@ -86,6 +85,8 @@ textarea{resize:vertical;min-height:70px}
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .btn.on{background:color-mix(in srgb,var(--accent) 14%,var(--panel2));border-color:var(--accent);color:var(--accent)}
 .msg{font-size:14px;margin-top:8px;min-height:1px}.msg.bad{color:var(--bad)}.msg.ok{color:var(--ok)}
+.plain{list-style:none;padding:0;margin:0 0 6px}
+.cprow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .chip{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--muted);white-space:nowrap}
 .chip.tag{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 35%,var(--line));cursor:pointer}
 .chip.x button{border:0;background:none;color:inherit;cursor:pointer;padding:0 0 0 2px;font-size:14px;line-height:1}
@@ -94,9 +95,9 @@ textarea{resize:vertical;min-height:70px}
 .chip.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
 .chip.grey{background:var(--panel2);color:var(--muted)}
 /* verdict colours */
-.v-TRUE{--v:#16a34a}.v-MOSTLY-TRUE{--v:#65a30d}.v-MIXED,.v-MISSING-CONTEXT{--v:#d97706}.v-MISLEADING{--v:#ea580c}
-.v-MOSTLY-FALSE{--v:#e11d48}.v-FALSE{--v:#dc2626}.v-UNSUPPORTED,.v-UNVERIFIABLE{--v:#64748b}
-.verdict{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.04em;color:#fff;background:var(--v,#64748b);white-space:nowrap}
+.v-TRUE{--v:#0B7A6E}.v-MOSTLY-TRUE{--v:#3D6B12}.v-MIXED,.v-MISSING-CONTEXT{--v:#8A5300}.v-MISLEADING{--v:#A53F00}
+.v-MOSTLY-FALSE{--v:#B0234F}.v-FALSE{--v:#B42318}.v-UNSUPPORTED,.v-UNVERIFIABLE{--v:#55606F}
+.verdict{display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;font-weight:800;letter-spacing:.04em;color:#fff;background:var(--v,#55606F);white-space:nowrap}
 /* dashboard */
 .hero{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
 .hero .what{flex:1 1 260px;min-width:0}
@@ -197,26 +198,27 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to main content</a>
 <div class="top">
   <div class="brand">
-    <div class="logo" aria-hidden="true">UVT</div>
+    <img class="logo" src="__UVT_LOGO__" alt="" width="34" height="34">
     <div class="grow"><h1>UVT Fact Checker</h1><div class="sub" id="ver"></div></div>
     <span class="runpill" id="runpill" title="Show the running check"><span class="spin"></span><span id="runpilltext">Running</span></span>
     <button class="btn icon ghost" id="theme" title="Theme: follow system / light / dark" aria-label="Change theme">🌓</button>
   </div>
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="check" aria-selected="true">Check</button>
-    <button role="tab" data-tab="reports" aria-selected="false">Reports<span class="count" id="repcount"></span></button>
-    <button role="tab" data-tab="keys" aria-selected="false">Keys</button>
-    <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
-    <button role="tab" data-tab="system" aria-selected="false">System</button>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" id="tabbtn-check" aria-controls="tab-check" data-tab="check" aria-selected="true" tabindex="0">Check</button>
+    <button role="tab" id="tabbtn-reports" aria-controls="tab-reports" data-tab="reports" aria-selected="false" tabindex="-1">Reports<span class="count" id="repcount"></span></button>
+    <button role="tab" id="tabbtn-keys" aria-controls="tab-keys" data-tab="keys" aria-selected="false" tabindex="-1">Keys</button>
+    <button role="tab" id="tabbtn-settings" aria-controls="tab-settings" data-tab="settings" aria-selected="false" tabindex="-1">Settings</button>
+    <button role="tab" id="tabbtn-system" aria-controls="tab-system" data-tab="system" aria-selected="false" tabindex="-1">System</button>
   </nav>
 </div>
-<main>
+<main id="main" tabindex="-1">
   <div id="banner" class="banner hidden"></div>
   <div id="fatal" class="card hidden">
     <h2 id="fataltitle">Reconnect to UVT</h2>
-    <p class="msg bad" id="fatalmsg" style="margin-top:0"></p>
+    <p class="msg bad" id="fatalmsg" style="margin-top:0" role="alert"></p>
     <div class="row hidden" id="fatalctl">
       <button class="btn primary" id="fstart">Start UVT</button>
       <button class="btn danger" id="fshutdown">Shut down completely</button>
@@ -227,11 +229,11 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       <div class="row"><input type="text" id="relink" autocomplete="off" autocapitalize="off" spellcheck="false" style="flex:1 1 240px"><button class="btn primary" id="relinkgo">Connect</button></div>
     </div>
     <p class="small muted hidden" id="fataloffline" style="margin-top:14px">Your browser keeps a copy of this page so this screen still appears while UVT is off. <button class="btn sm" id="fclearcache">Clear offline copy</button></p>
-    <div id="fatalctlmsg" class="msg"></div>
+    <div id="fatalctlmsg" role="status" class="msg"></div>
   </div>
 
   <!-- ===================== CHECK ===================== -->
-  <section id="tab-check">
+  <section id="tab-check" role="tabpanel" aria-labelledby="tabbtn-check">
     <div class="card" id="newcheck">
       <h2>Check a video</h2>
       <label class="field" for="source">Video link or a file path on this device</label>
@@ -254,7 +256,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
         <button class="btn primary" id="start">Start check</button>
         <button class="btn" id="consoletoggle0">Show console</button>
       </div>
-      <div id="checkmsg" class="msg"></div>
+      <div id="checkmsg" role="status" class="msg"></div>
     </div>
 
     <div id="run" class="hidden">
@@ -294,11 +296,11 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   </section>
 
   <!-- ===================== REPORTS ===================== -->
-  <section id="tab-reports" class="hidden">
+  <section id="tab-reports" role="tabpanel" aria-labelledby="tabbtn-reports" class="hidden">
     <div id="libview">
       <div class="card">
         <div class="toolbar">
-          <input type="search" class="search" id="q" placeholder='Search titles, notes, #tags, claims… ("exact phrase")' autocomplete="off">
+          <input type="search" class="search" id="q" aria-label="Search reports" placeholder='Search titles, notes, #tags, claims… ("exact phrase")' autocomplete="off">
           <button class="btn" id="selectmode">Select</button>
           <button class="btn" id="trashbtn">Trash</button>
         </div>
@@ -349,7 +351,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       <div class="card editor">
         <div><label class="field" for="vnotes">Notes</label><textarea id="vnotes" maxlength="4000" placeholder="Why you ran it, who it was for, follow-ups…"></textarea></div>
         <div><label class="field" for="vtaginput">Tags</label><div class="tagbox" id="vtags"><input type="text" id="vtaginput" placeholder="#add-tag" autocomplete="off" autocapitalize="off"></div></div>
-        <div class="row"><button class="btn primary sm" id="vsave">Save notes &amp; tags</button><span id="vsavemsg" class="msg small" style="margin:0"></span></div>
+        <div class="row"><button class="btn primary sm" id="vsave">Save notes &amp; tags</button><span id="vsavemsg" role="status" class="msg small" style="margin:0"></span></div>
       </div>
       <div class="card">
         <div class="secnav" id="secnav"></div>
@@ -365,17 +367,17 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   </section>
 
   <!-- ===================== KEYS ===================== -->
-  <section id="tab-keys" class="hidden">
+  <section id="tab-keys" role="tabpanel" aria-labelledby="tabbtn-keys" class="hidden">
     <div class="card">
       <h2>API keys</h2>
       <p class="small muted" style="margin-top:0">Stored encrypted on this device and never shown again. <b>Test</b> makes one small real request with the saved key.</p>
       <div id="keys"></div>
-      <div id="keymsg" class="msg"></div>
+      <div id="keymsg" role="status" class="msg"></div>
     </div>
   </section>
 
   <!-- ===================== SETTINGS ===================== -->
-  <section id="tab-settings" class="hidden">
+  <section id="tab-settings" role="tabpanel" aria-labelledby="tabbtn-settings" class="hidden">
     <div class="card">
       <h2>Defaults</h2>
       <div class="grid">
@@ -398,12 +400,30 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       <h3>This browser</h3>
       <label class="check"><input type="checkbox" id="notifyopt"> Notify me in this browser when a check finishes</label>
       <div class="row" style="margin-top:14px"><button class="btn primary" id="savesettings">Save settings</button></div>
-      <div id="setmsg" class="msg"></div>
+      <div id="setmsg" role="status" class="msg"></div>
+    </div>
+    <div class="card">
+      <h2>Custom AI providers</h2>
+      <p class="small muted" style="margin-top:0">Add any OpenAI-compatible service or server under a short name: OpenRouter, Groq, Mistral,
+        Together, LM Studio, a remote Ollama, vLLM… It then appears in every provider list, and its key (if it needs one) in the Keys tab.
+        Command line: <code>uvt --add-provider NAME --url URL</code>.</p>
+      <ul class="plain" id="customlist" aria-label="Custom providers"></ul>
+      <h3>Add a provider</h3>
+      <div class="grid">
+        <div><label class="field" for="cp-preset">Start from</label><select id="cp-preset"></select></div>
+        <div><label class="field" for="cp-name">Short name (a-z, 0-9, _)</label><input type="text" id="cp-name" autocomplete="off" spellcheck="false" placeholder="openrouter"></div>
+        <div><label class="field" for="cp-url">Base URL</label><input type="text" id="cp-url" autocomplete="off" spellcheck="false" placeholder="https://openrouter.ai/api/v1"></div>
+        <div><label class="field" for="cp-model">Model (blank = first listed)</label><input type="text" id="cp-model" autocomplete="off" spellcheck="false"></div>
+        <div><label class="field" for="cp-label">Shown as (optional)</label><input type="text" id="cp-label" autocomplete="off"></div>
+      </div>
+      <div style="margin-top:10px"><label class="check"><input type="checkbox" id="cp-key" checked> Needs an API key</label></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="cp-add">Add provider</button></div>
+      <div id="cpmsg" role="status" class="msg"></div>
     </div>
   </section>
 
   <!-- ===================== SYSTEM ===================== -->
-  <section id="tab-system" class="hidden">
+  <section id="tab-system" role="tabpanel" aria-labelledby="tabbtn-system" class="hidden">
     <div class="card">
       <h2>Update UVT</h2>
       <dl class="kv" id="updinfo"></dl>
@@ -412,7 +432,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
         <button class="btn" id="updcheck">Check for updates</button>
         <button class="btn primary" id="updapply" disabled>Install update</button>
       </div>
-      <div id="updmsg" class="msg"></div>
+      <div id="updmsg" role="status" class="msg"></div>
       <div id="updlogbox" class="hidden"><div class="console" id="updlog"></div></div>
     </div>
     <div class="card">
@@ -440,7 +460,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
         <button class="btn danger" id="stop">Stop the web interface</button>
         <button class="btn danger" id="shutdown">Shut down completely</button>
       </div>
-      <div id="sessmsg" class="msg"></div>
+      <div id="sessmsg" role="status" class="msg"></div>
     </div>
     <div class="card">
       <h2>Offline copy of this page</h2>
@@ -450,11 +470,11 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
         <button class="btn" id="offrebuild">Rebuild offline copy</button>
         <button class="btn" id="offclear">Clear offline copy</button>
       </div>
-      <div id="offmsg" class="msg"></div>
+      <div id="offmsg" role="status" class="msg"></div>
     </div>
   </section>
 </main>
-<div class="toast hidden" id="toast"><span id="toasttext"></span><button id="toastact" class="hidden"></button></div>
+<div class="toast hidden" id="toast" role="status" aria-live="polite"><span id="toasttext"></span><button id="toastact" class="hidden"></button></div>
 
 <script nonce="__UVT_NONCE__">
 "use strict";
@@ -585,7 +605,9 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     currentTab = name;
     TABS.forEach(function (t) {
       $("tab-" + t).classList.toggle("hidden", t !== name);
-      document.querySelector('.tabs button[data-tab="' + t + '"]').setAttribute("aria-selected", t === name ? "true" : "false");
+      var b = $("tabbtn-" + t);
+      b.setAttribute("aria-selected", t === name ? "true" : "false");
+      b.tabIndex = t === name ? 0 : -1;                 // roving tab stop: Tab reaches only the active tab
     });
     if (name === "reports") { showLibrary(); }
     if (name === "system") { loadSystem(); }
@@ -593,6 +615,15 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     window.scrollTo(0, 0);
   }
   document.querySelectorAll(".tabs button").forEach(function (b) { b.addEventListener("click", function () { showTab(b.dataset.tab); }); });
+  // Arrow keys, Home and End move between tabs (the ARIA tabs pattern).
+  $("tabbtn-check").parentNode.addEventListener("keydown", function (ev) {
+    var i = TABS.indexOf(currentTab), next = null;
+    if (ev.key === "ArrowRight") { next = TABS[(i + 1) % TABS.length]; }
+    else if (ev.key === "ArrowLeft") { next = TABS[(i + TABS.length - 1) % TABS.length]; }
+    else if (ev.key === "Home") { next = TABS[0]; }
+    else if (ev.key === "End") { next = TABS[TABS.length - 1]; }
+    if (next) { ev.preventDefault(); showTab(next); $("tabbtn-" + next).focus(); }
+  });
   $("runpill").addEventListener("click", function () { showTab("check"); });
 
   // ---------------------------------------------------------------- state / settings / keys
@@ -621,11 +652,53 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       $("s-fetch_pages").checked = !!s.settings.fetch_pages;
       $("notifyopt").checked = store.get("notify", false);
       renderKeys();
+      renderCustomProviders();
     });
   }
+
+  // ---------------------------------------------------------------- custom providers (Settings tab)
+  // Lists the user's OpenAI-compatible providers with a Remove button, and fills the add form from a preset.
+  var cpPresets = [];
+  function renderCustomProviders() {
+    var list = $("customlist"); list.innerHTML = "";
+    var mine = state.providers.filter(function (p) { return p.custom; });
+    if (!mine.length) { list.appendChild(el("li", "small muted", "None yet.")); }
+    mine.forEach(function (p) {
+      var li = el("li", "cprow"), text = el("div");
+      text.appendChild(el("b", "", p.label)); text.appendChild(document.createTextNode(" (" + p.id + ")"));
+      text.appendChild(el("div", "small muted", p.url + (p.needs_key ? (p.has_key ? " · key saved" : " · needs a key (Keys tab)") : " · no key needed")));
+      var rm = el("button", "btn sm danger", "Remove"); rm.setAttribute("aria-label", "Remove the provider " + p.label);
+      rm.addEventListener("click", function () {
+        if (!confirm("Remove the provider " + p.label + "? Its saved key stays in the Keys tab until you remove it.")) { return; }
+        api("/api/providers/custom", "POST", { action: "remove", name: p.id }).then(function () { toast(p.label + " removed."); return loadState(); })
+          .catch(function (e) { setMsg($("cpmsg"), e.message, "bad"); });
+      });
+      li.appendChild(text); li.appendChild(rm); list.appendChild(li);
+    });
+    if (!cpPresets.length) {
+      api("/api/providers/custom", "POST", { action: "presets" }).then(function (r) {
+        cpPresets = r.presets;
+        fill($("cp-preset"), [["", "Blank (enter the address)"]].concat(cpPresets.map(function (x) { return [x.name, x.label]; })), "");
+      }).catch(function () {});
+    }
+  }
+  $("cp-preset").addEventListener("change", function () {
+    var x = cpPresets.filter(function (p) { return p.name === $("cp-preset").value; })[0];
+    if (!x) { return; }
+    $("cp-name").value = x.name; $("cp-url").value = x.url; $("cp-label").value = x.label; $("cp-key").checked = x.needs_key;
+  });
+  $("cp-add").addEventListener("click", function () {
+    var body = { action: "add", name: $("cp-name").value.trim(), url: $("cp-url").value.trim(), model: $("cp-model").value.trim(),
+                 label: $("cp-label").value.trim(), needs_key: $("cp-key").checked };
+    api("/api/providers/custom", "POST", body).then(function (r) {
+      setMsg($("cpmsg"), "Added " + r.provider.label + ". " + (r.provider.needs_key ? "Add its key in the Keys tab." : "It is ready to use."), "ok");
+      ["cp-name", "cp-url", "cp-model", "cp-label"].forEach(function (id) { $(id).value = ""; }); $("cp-preset").value = "";
+      return loadState();
+    }).catch(function (e) { setMsg($("cpmsg"), e.message, "bad"); });
+  });
   function renderKeys() {
-    var rows = state.providers.filter(function (p) { return p.needs_key; }).map(function (p) { return { id: p.id, label: p.label, has_key: p.has_key, kind: "AI provider" }; })
-      .concat(state.services.map(function (s) { return { id: s.id, label: s.label, has_key: s.has_key, kind: "Search / fact check" }; }));
+    var rows = state.providers.filter(function (p) { return p.needs_key; }).map(function (p) { return { id: p.id, label: p.label, has_key: p.has_key, key_url: p.key_url, kind: p.custom ? "Custom AI provider" : "AI provider" }; })
+      .concat(state.services.map(function (s) { return { id: s.id, label: s.label, has_key: s.has_key, key_url: s.key_url, kind: "Search / fact check" }; }));
     var box = $("keys"), typed = {};
     box.querySelectorAll(".keyrow").forEach(function (r) { var i = r.querySelector("input"); if (i && i.value) { typed[r.dataset.key] = i.value; } });
     box.innerHTML = "";
@@ -633,12 +706,19 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     rows.forEach(function (k) {
       var r = el("div", "keyrow"); r.dataset.key = k.id;
       r.innerHTML = '<div><div class="kname"></div><div class="small muted"></div></div>' +
-        '<div><div class="kctl"><input type="password" autocomplete="off" placeholder="Paste a new key"><button class="btn sm primary">Save</button>' +
-        '<button class="btn sm" data-a="test">Test</button><button class="btn sm danger" data-a="rm">Remove</button></div><div class="msg small"></div></div>';
+        '<div><div class="kctl"><input type="password" autocomplete="off" spellcheck="false" placeholder="Paste a new key"><button class="btn sm primary">Save</button>' +
+        '<button class="btn sm" data-a="test">Test</button><button class="btn sm danger" data-a="rm">Remove</button></div><div class="msg small" role="status"></div></div>';
       var name = r.querySelector(".kname"); name.textContent = k.label + " ";
       name.appendChild(el("span", "chip " + (k.has_key ? "ok" : "grey"), k.has_key ? "saved" : "none"));
-      r.querySelector(".small.muted").textContent = k.kind;
+      var kind = r.querySelector(".small.muted"); kind.textContent = k.kind;
+      if (k.key_url) {                                   // where to get this key (opens the provider's page)
+        kind.appendChild(document.createTextNode(" · "));
+        var link = el("a", "", "Get a key"); link.href = k.key_url; link.target = "_blank"; link.rel = "noopener noreferrer";
+        link.setAttribute("aria-label", "Get a " + k.label + " API key (opens the provider's site)");
+        kind.appendChild(link);
+      }
       var input = r.querySelector("input"), msg = r.querySelector(".msg");
+      input.setAttribute("aria-label", "New API key for " + k.label);
       if (typed[k.id]) { input.value = typed[k.id]; }
       r.querySelector('[data-a="test"]').disabled = !k.has_key;
       r.querySelector('[data-a="rm"]').disabled = !k.has_key;

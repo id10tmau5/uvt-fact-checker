@@ -31,6 +31,7 @@ DEFAULTS = {
     "local_base_url": "http://127.0.0.1:11434/v1",
     "models": {},                    # provider id -> pinned model name
     "base_urls": {},                 # provider/service id -> endpoint override
+    "custom_providers": {},          # name -> {label, url, model, needs_key, key_url}; see providers/custom.py
     "export_dir": "auto",            # "auto", "" (off) or an absolute path
     "auto_open": False,
     "threads": 0,                    # 0 = automatic
@@ -43,6 +44,19 @@ _CHOICES = {
     "whisper_model": WHISPER_MODELS,
     "research_mode": RESEARCH_MODES,
 }
+
+
+def _coerce_custom(value):
+    """Keep only well-formed custom provider entries (name -> fields); see providers/custom.py."""
+    if not isinstance(value, dict):
+        raise ValueError("custom_providers must be a JSON object")
+    clean = {}
+    for name, spec in value.items():
+        if isinstance(spec, dict) and str(spec.get("url") or "").strip():
+            clean[str(name)] = {"label": str(spec.get("label") or name)[:40], "url": str(spec["url"]).strip(),
+                                "model": str(spec.get("model") or ""), "needs_key": bool(spec.get("needs_key")),
+                                "key_url": str(spec.get("key_url") or "")}
+    return clean
 
 
 def settings_path():
@@ -71,6 +85,8 @@ def _coerce(key, value):
         if key == "http_timeout" and not 10 <= number <= 900:
             raise ValueError("http_timeout must be between 10 and 900 seconds")
         return number
+    if key == "custom_providers":
+        return _coerce_custom(value)
     if isinstance(default, dict):
         if not isinstance(value, dict):
             raise ValueError("%s must be a JSON object" % key)
@@ -100,7 +116,18 @@ def load():
                     data[key] = _coerce(key, value)
                 except (ValueError, TypeError):
                     pass
+    _sync_providers(data)
     return data
+
+
+def _sync_providers(data):
+    """Offer the user's custom providers in every menu (imported late: providers import modules that use settings)."""
+    try:
+        from . import providers
+
+        providers.sync(data)
+    except ImportError:
+        pass
 
 
 def save(data):

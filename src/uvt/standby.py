@@ -16,6 +16,7 @@
 # ==============================================================================
 """Standby listener for the web interface, plus the helpers it shares with webui."""
 
+import base64
 import ipaddress
 import json
 import os
@@ -172,20 +173,33 @@ def authorised(handler, bound_host, token):
 
 
 def page_bytes():
-    """Return the page template (read once: an update may replace the app file while this process runs)."""
-    return pkgutil.get_data("uvt", "webui.html") or b"UVT web page is missing from this build."
+    """Return the page with the logo embedded (read once: an update may replace the app file while this runs).
+
+    The logo is a data: URI so the offline copy of the page shows it too.
+    """
+    page = pkgutil.get_data("uvt", "webui.html") or b"UVT web page is missing from this build."
+    icon = pkgutil.get_data("uvt", "brand/favicon.svg") or b""
+    return page.replace(b"__UVT_LOGO__", b"data:image/svg+xml;base64," + base64.b64encode(icon))
+
+
+def favicon_bytes():
+    """Return favicon.ico for browsers that ask for /favicon.ico on their own."""
+    return pkgutil.get_data("uvt", "brand/favicon.ico") or b""
 
 
 def serve_page(handler, page, bound_host):
     """Serve the page (with a fresh script nonce) or the service worker; return True when the path was one of them."""
     path = urllib.parse.urlparse(handler.path).path
-    if path not in ("/", "/index.html", "/sw.js"):
+    if path not in ("/", "/index.html", "/sw.js", "/favicon.ico"):
         return False
     if not host_allowed(handler.headers.get("Host"), bound_host):
         send(handler, 403, b"Forbidden host.", "text/plain; charset=utf-8")
         return True
     if path == "/sw.js":
         send(handler, 200, SERVICE_WORKER, "text/javascript; charset=utf-8")
+        return True
+    if path == "/favicon.ico":
+        send(handler, 200, favicon_bytes(), "image/x-icon")
         return True
     nonce = secrets.token_urlsafe(16)
     send(handler, 200, page.replace(b"__UVT_NONCE__", nonce.encode("ascii")), "text/html; charset=utf-8", nonce=nonce)

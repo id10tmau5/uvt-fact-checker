@@ -41,6 +41,13 @@ SERVICE_KEYS = {
     "tavily": "Tavily Search",
 }
 
+# Where to create each service key (checked November 2026; also listed in the README).
+SERVICE_KEY_URLS = {
+    "google_factcheck": "https://console.cloud.google.com/apis/library/factchecktools.googleapis.com",
+    "brave": "https://api-dashboard.search.brave.com/app/keys",
+    "tavily": "https://app.tavily.com/home",
+}
+
 
 class KeystoreError(Exception):
     """Raised when keys cannot be read or written; the message is user-facing."""

@@ -3,9 +3,11 @@
 #  Author           : Rocky Cooper (id10tmau5)
 #  Version          : 2.0.0
 #  Description      : Provider registry: the menu order, lookup by number, id
-#                     or name, and a factory that builds a ready adapter.
+#                     or name, user-added providers, and a factory that builds
+#                     a ready adapter.
 #  Requirements     : Python 3.9+
-#  Associated Files : base.py, openai_style.py, anthropic.py, gemini.py
+#  Associated Files : base.py, openai_style.py, anthropic.py, gemini.py,
+#                     custom.py (user-added providers)
 # ==============================================================================
 """Provider registry."""
 
@@ -24,15 +26,48 @@ PROVIDER_CLASSES = (
     DeepSeekProvider,
     LocalProvider,
 )
+BUILTIN_IDS = tuple(cls.id for cls in PROVIDER_CLASSES)
 BY_ID = {cls.id: cls for cls in PROVIDER_CLASSES}
+CUSTOM_CLASSES = []                 # user-added providers, refreshed by sync()
 SKIP_LABEL = "Skip Fact-Check (no AI analysis)"
 
-__all__ = ["AllModelsFailed", "LLMResult", "Provider", "PROVIDER_CLASSES", "BY_ID", "SKIP_LABEL", "resolve", "build", "menu"]
+__all__ = ["AllModelsFailed", "LLMResult", "Provider", "PROVIDER_CLASSES", "BY_ID", "SKIP_LABEL", "resolve", "build", "menu",
+           "sync", "all_classes"]
+
+
+def sync(settings):
+    """Load the user's custom providers from settings into the registry (call after loading settings).
+
+    Built-in ids always win; an unusable stored entry is skipped rather than breaking the menu.
+    """
+    from .custom import CustomError, provider_class, validate
+
+    for cls in CUSTOM_CLASSES:
+        BY_ID.pop(cls.id, None)
+    del CUSTOM_CLASSES[:]
+    for name, spec in sorted(((settings or {}).get("custom_providers") or {}).items()):
+        if not isinstance(spec, dict):
+            continue
+        try:
+            validate(name, spec.get("url"), reserved=BUILTIN_IDS + ("none",))
+        except CustomError:
+            continue
+        cls = provider_class(name, spec)
+        CUSTOM_CLASSES.append(cls)
+        BY_ID[cls.id] = cls
+
+
+def all_classes():
+    """Return the built-in provider classes followed by the user's custom ones."""
+    return tuple(PROVIDER_CLASSES) + tuple(CUSTOM_CLASSES)
 
 
 def menu():
-    """Return [(number, id, label)] for the provider menu, ending with skip."""
-    rows = [(str(index), cls.id, cls.label) for index, cls in enumerate(PROVIDER_CLASSES, start=1)]
+    """Return [(number, id, label)] for the provider menu, ending with skip.
+
+    Built-in providers keep the numbers 1-7 (as in v1.x); custom ones follow.
+    """
+    rows = [(str(index), cls.id, cls.label) for index, cls in enumerate(all_classes(), start=1)]
     rows.append(("0", "none", SKIP_LABEL))
     return rows
 

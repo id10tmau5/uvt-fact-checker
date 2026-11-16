@@ -259,6 +259,8 @@ def write_termux_hooks(launcher, force=False):
     os.chmod(web, 0o700)
     notes.append("Widget shortcut (in the tasks folder, runs without a terminal): %s" % web)
 
+    notes.extend(write_widget_icons(shortcuts))
+
     opener = os.path.join(env.home_dir(), "bin", "termux-url-opener")
     if os.path.exists(opener) and not _is_ours(opener) and not force:
         notes.append("Share hook NOT installed: %s already exists and was not created by UVT. "
@@ -272,6 +274,21 @@ def write_termux_hooks(launcher, force=False):
                           "Termux", launcher)), executable=True)
         notes.append("Share hook: %s (use Share -> Termux in any app)" % opener)
     return notes
+
+
+def write_widget_icons(shortcuts):
+    """Give both widget shortcuts the UVT logo (Termux:Widget reads ~/.shortcuts/icons/<script>.png)."""
+    import pkgutil
+
+    icon = pkgutil.get_data("uvt", "brand/widget-icon.png")
+    if not icon:
+        return []
+    folder = os.path.join(shortcuts, "icons")
+    os.makedirs(folder, exist_ok=True)
+    for script in ("UVT_Quick_Check.sh", "UVT_Web_UI.sh"):
+        with open(os.path.join(folder, script + ".png"), "wb") as handle:
+            handle.write(icon)
+    return ["Widget icons: %s" % folder]
 
 
 def install(force=False):

@@ -67,6 +67,9 @@ def build_parser():
     run.add_argument("--quality", choices=settings_mod.QUALITY_LEVELS, help="Which model tier to prefer.")
     run.add_argument("--max-claims", type=claim_count, metavar="N", help="How many claims to research (1-25).")
     run.add_argument("-o", "--open", action="store_true", help="Open the report when it is finished.")
+    run.add_argument("--model", metavar="NAME", help="Model for this run (overrides the saved or automatic choice).")
+    run.add_argument("--base-url", metavar="URL", help="Endpoint for this run's provider (an OpenAI-compatible server, a proxy).")
+    run.add_argument("--search-url", metavar="URL", help="SearXNG instance for this run (implies --research searxng).")
 
     ui = parser.add_argument_group("web interface")
     ui.add_argument("--gui", action="store_true", help="Start the local web interface.")
@@ -87,6 +90,17 @@ def build_parser():
     cfg.add_argument("--install", action="store_true", help="Create the 'uvt' command, widget shortcuts and share hook.")
     cfg.add_argument("--force", action="store_true", help="With --install: replace files UVT did not create (backups kept).")
 
+    ext = parser.add_argument_group("custom providers and search")
+    ext.add_argument("--add-provider", metavar="NAME",
+                     help="Add (or update) an OpenAI-compatible provider under a short name. Presets: %s. "
+                          "Others need --url." % ", ".join(sorted(custom_presets())))
+    ext.add_argument("--url", metavar="URL", help="With --add-provider: its base URL, e.g. https://openrouter.ai/api/v1")
+    ext.add_argument("--label", metavar="TEXT", help="With --add-provider: the name shown in menus.")
+    ext.add_argument("--no-key", action="store_true", help="With --add-provider: the server needs no API key.")
+    ext.add_argument("--remove-provider", metavar="NAME", help="Remove a provider added with --add-provider.")
+    ext.add_argument("--list-providers", action="store_true", help="List built-in and custom providers.")
+    ext.add_argument("--add-search", metavar="URL", help="Save a SearXNG instance as a research source.")
+
     fix = parser.add_argument_group("maintenance")
     fix.add_argument("--doctor", action="store_true", help="Check every dependency and report problems.")
     fix.add_argument("--update", action="store_true", help="Upgrade yt-dlp (fixes most 'site stopped working' errors).")
@@ -94,6 +108,10 @@ def build_parser():
     fix.add_argument("-c", "--clear-cache", action="store_true", help="Delete cached Whisper models (asks first) and forget recent model/search failures.")
     fix.add_argument("-p", "--purge", action="store_true", help="Delete all saved reports (asks first).")
     fix.add_argument("-r", "--reset", action="store_true", help="Erase keys, settings and shortcuts (asks first).")
+    fix.add_argument("--uninstall", action="store_true",
+                     help="Remove UVT and everything it created (asks first; reports and Whisper models only if you say so).")
+    fix.add_argument("--dry-run", action="store_true", help="With --uninstall: only list what would be removed.")
+    fix.add_argument("--clear-log", action="store_true", help="Delete UVT's log files (they can contain video titles and links).")
     fix.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmation prompts.")
     fix.add_argument("--debug", action="store_true", help="Show tracebacks and extra detail.")
     fix.add_argument("--import-check", action="store_true", help=argparse.SUPPRESS)   # used internally by the dependency check
@@ -177,7 +195,122 @@ def apply_overrides(settings, args):
         settings["quality"] = args.quality
     if args.max_claims is not None:
         settings["max_claims"] = args.max_claims
+    if args.search_url:
+        settings["searxng_url"] = check_url(args.search_url, "--search-url")
+        if not args.research:
+            settings["research_mode"] = "searxng"
+    if args.base_url:
+        check_url(args.base_url, "--base-url")
     return settings
+
+
+def check_url(url, option):
+    """Validate a URL given on the command line; raise SystemExit with a clear message when it is unusable."""
+    from .providers.custom import is_local_url, _is_private_host
+    import urllib.parse
+
+    parsed = urllib.parse.urlparse(str(url).strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise SystemExit("%s must start with http:// or https:// (got %r)." % (option, url))
+    if parsed.scheme == "http" and not (is_local_url(url) or _is_private_host(parsed.hostname or "")):
+        console.warn("%s uses plain http:// to an internet address: anything sent, including an API key, is unencrypted." % option)
+    return str(url).strip().rstrip("/")
+
+
+def apply_run_provider_overrides(settings, args, provider_id):
+    """Point this run's provider at --base-url / --model (not saved)."""
+    if provider_id in ("none", "", None):
+        return settings
+    if args.base_url:
+        settings["base_urls"] = dict(settings.get("base_urls") or {}, **{provider_id: args.base_url.strip().rstrip("/")})
+    if args.model:
+        settings["models"] = dict(settings.get("models") or {}, **{provider_id: args.model.strip()})
+    return settings
+
+
+# -- custom providers and search ----------------------------------------------------------
+def custom_presets():
+    """Return the preset names for --add-provider (imported late to keep startup light)."""
+    from .providers.custom import PRESETS
+
+    return PRESETS
+
+
+def edit_custom_provider(args):
+    """Add, update or remove a user-defined provider and save it in settings. Returns an exit code."""
+    from .providers.custom import CustomError, make_spec
+
+    stored = settings_mod.load()
+    custom = dict(stored.get("custom_providers") or {})
+    if args.remove_provider:
+        name = args.remove_provider.strip().lower()
+        if name not in custom:
+            console.error("No custom provider called '%s'. See 'uvt --list-providers'." % name)
+            return EXIT_ERROR
+        del custom[name]
+        stored["custom_providers"] = custom
+        if stored.get("default_provider") == name:
+            stored["default_provider"] = ""
+        settings_mod.save(stored)
+        console.ok("Removed the provider '%s'. Its saved key (if any) is still in the key store; remove it with 'uvt --keys'." % name)
+        return EXIT_OK
+    try:
+        name, spec = make_spec(args.add_provider, url=args.url, model=args.model, label=args.label,
+                               needs_key=False if args.no_key else None, reserved=providers.BUILTIN_IDS + ("none",))
+    except CustomError as exc:
+        console.error(str(exc))
+        return EXIT_ERROR
+    existed = name in custom
+    custom[name] = spec
+    stored["custom_providers"] = custom
+    settings_mod.save(stored)
+    console.ok("%s the provider '%s' (%s, %s)." % ("Updated" if existed else "Added", name, spec["label"], spec["url"]))
+    if spec["needs_key"]:
+        where = (" Get one at %s" % spec["key_url"]) if spec["key_url"] else ""
+        console.info("It needs an API key: add it with 'uvt --keys' or set UVT_KEY_%s.%s" % (name.upper(), where))
+    console.info("Use it with:  uvt -P %s \"<video link>\"   (or pick it in the web interface)" % name)
+    return EXIT_OK
+
+
+def list_providers():
+    """Print every provider, custom ones with their address. Returns an exit code."""
+    keystore, _problem = open_keystore(False)
+    console.section("Providers")
+    for number, provider_id, label in providers.menu():
+        if provider_id == "none":
+            continue
+        cls = providers.BY_ID[provider_id]
+        key = "no key needed" if not cls.needs_key else ("key saved" if keystore and keystore.has(provider_id) else "no key yet")
+        extra = ("  [custom: %s]" % cls.default_base) if getattr(cls, "custom", False) else ""
+        console.plain(" %2s. %-12s %-28s %s%s" % (number, provider_id, label, key, extra))
+    console.plain("\n Add one:  uvt --add-provider NAME --url https://.../v1 [--model M] [--no-key]")
+    return EXIT_OK
+
+
+def save_search_url(url):
+    """Save a SearXNG instance as the search backend. Returns an exit code."""
+    clean = check_url(url, "--add-search")
+    settings_mod.save(settings_mod.set_value(settings_mod.load(), "searxng_url", clean))
+    console.ok("Saved SearXNG at %s. 'auto' research uses it when the provider has no web search of its own; "
+               "force it with --research searxng." % clean)
+    console.info("SearXNG must allow JSON output (search.formats: [html, json] in its settings.yml).")
+    return EXIT_OK
+
+
+def clear_logs():
+    """Delete uvt.log, its rotated copy and the web interface log. Returns an exit code."""
+    removed = 0
+    for path in (env.log_file(), env.log_file() + ".1", os.path.join(env.config_dir(), "web.log")):
+        try:
+            os.remove(path)
+            removed += 1
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            console.error("Could not delete %s (%s)" % (path, exc))
+            return EXIT_ERROR
+    console.ok("Deleted %d log file(s)." % removed)
+    return EXIT_OK
 
 
 # -- provider and keys -----------------------------------------------------------
@@ -246,6 +379,8 @@ def ensure_provider_key(provider_id, keystore):
     cls = providers.BY_ID[provider_id]
     if not cls.needs_key or keystore.has(provider_id) or not sys.stdin.isatty():
         return
+    if cls.key_url:
+        console.info("No key saved for %s yet. Get one at %s" % (cls.label, cls.key_url))
     value = getpass.getpass("Enter the API key for %s (input is hidden): " % cls.label).strip()
     if value:
         try:
@@ -259,7 +394,7 @@ def manage_keys(keystore):
     """Interactive key manager: add, replace or remove one key at a time."""
     if keystore is None:
         return EXIT_ERROR
-    entries = [(cls.id, cls.label) for cls in providers.PROVIDER_CLASSES] + list(SERVICE_KEYS.items())
+    entries = [(cls.id, cls.label) for cls in providers.all_classes() if cls.needs_key] + list(SERVICE_KEYS.items())
     while True:
         console.plain("\n--- Saved API Keys (%s) ---" % ("passphrase-protected" if keystore.mode == "passphrase" else "key-file encryption"))
         for index, (name, label) in enumerate(entries, start=1):
@@ -294,6 +429,9 @@ def manage_keys(keystore):
         except KeystoreError as exc:
             console.error(str(exc))
             continue
+        where = key_url(name)
+        if where:
+            console.info("Get a %s key at %s" % (label, where))
         value = getpass.getpass("New key for %s (hidden; Enter = keep, '-' = remove): " % label).strip()
         try:
             if value == "-":
@@ -303,6 +441,14 @@ def manage_keys(keystore):
                 console.ok("Key saved for %s." % label)
         except KeystoreError as exc:
             console.error(str(exc))
+
+
+def key_url(name):
+    """Return the page where a provider's or service's API key is created, or ''."""
+    from .keystore import SERVICE_KEY_URLS
+
+    cls = providers.BY_ID.get(name)
+    return getattr(cls, "key_url", "") if cls else SERVICE_KEY_URLS.get(name, "")
 
 
 def show_settings(settings):
@@ -425,6 +571,7 @@ def process_source(source, args, settings, ask_options=False):
         console.error(str(exc))
         return EXIT_ERROR
     ensure_provider_key(provider_id, keystore)
+    settings = apply_run_provider_overrides(settings, args, provider_id)
     auto_open = args.open or bool(settings.get("auto_open"))
     if ask_options:
         if console.confirm("\n Use low-power mode (tiny speech model: faster, less accurate)?", default=False):
@@ -515,10 +662,22 @@ def dispatch(args):
     if args.set:
         code = apply_set_arguments(args.set)
         other_action = any((args.source, args.gui, args.show_settings, args.doctor, args.repair, args.update, args.clear_cache,
-                            args.install, args.reset, args.purge, args.keys))
+                            args.install, args.reset, args.purge, args.keys, args.list_providers))
         if code != EXIT_OK or not other_action:
             return code
+    if args.uninstall:
+        from . import uninstall
+
+        return uninstall.run(assume_yes=args.yes, dry_run=args.dry_run)
+    if args.clear_log:
+        return clear_logs()
+    if args.add_provider or args.remove_provider:
+        return edit_custom_provider(args)
+    if args.add_search:
+        return save_search_url(args.add_search)
     settings = apply_overrides(settings_mod.load(), args)
+    if args.list_providers:
+        return list_providers()
     if args.show_settings:
         return show_settings(settings)
     if args.doctor or args.repair or args.update or args.clear_cache:
