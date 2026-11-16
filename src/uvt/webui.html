@@ -255,6 +255,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
         <button class="btn" id="consoletoggle0">Show console</button>
       </div>
       <div id="checkmsg" class="msg"></div>
+      <div id="consolehome0"></div>
     </div>
 
     <div id="run" class="hidden">
@@ -278,7 +279,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
           <button class="btn hidden" id="newrun">New check</button>
         </div>
         <div id="timers"></div>
-        <div id="consolebox" class="hidden"><div class="console" id="console" aria-live="polite"></div></div>
+        <div id="consolehome1"><div id="consolebox" class="hidden"><div class="console" id="console" aria-live="polite"></div></div></div>
       </div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
         <div class="card"><h2>Phases</h2><ul class="phases" id="phases"></ul></div>
@@ -516,6 +517,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   function verdictChip(v) { var s = el("span", "verdict " + vclass(v), v || "?"); return s; }
   var toastTimer = null;
   function toast(text, actLabel, act, ms) {
+    if (stopping || !$("fatal").classList.contains("hidden")) { return; }    // the stopped screen says it all
     $("toasttext").textContent = text; var b = $("toastact");
     b.classList.toggle("hidden", !act); b.textContent = actLabel || ""; b.onclick = function () { hideToast(); act(); };
     $("toast").classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, ms || 5000);
@@ -604,8 +606,9 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     return api("/api/state").then(function (s) {
       state = s;
       $("ver").textContent = "v" + s.version + " · " + s.platform;
+      store.set("termux", /termux/i.test(s.platform));
       $("outdir").textContent = "Stored in " + s.output_dir;
-      $("serverinfo").textContent = "Restart reloads UVT without losing this page. A new session link locks out every other tab and device that has the old one. After Stop, start it again with the UVT_Web_UI widget or 'uvt --gui'.";
+      $("serverinfo").textContent = "Restart reloads UVT without losing this page. A new session link locks out every other tab and device that has the old one. After Stop, this page keeps a Start button; after Shut down, start it with " + (/termux/i.test(s.platform) ? "the UVT_Web_UI widget or " : "") + "'uvt --gui'.";
       var provs = providerOptions(), pick = function (list) { return list.map(function (v) { return [v, v]; }); };
       fill($("provider"), provs, $("provider").value || s.settings.default_provider || "none");
       fill($("s-default_provider"), [["", "Ask every time"]].concat(provs), s.settings.default_provider || "");
@@ -687,11 +690,21 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 
   // ---------------------------------------------------------------- job polling & dashboard
   var logNext = 0, jobId = 0, pollTimer = null, job = null, notified = true, consoleOn = store.get("console", false);
+  // The console lives in the run card while there is a check to show, otherwise under the Check form
+  // (one Show console button at a time).
+  function placeConsole() {
+    var hasRun = !!(job && job.dash);
+    var home = $(hasRun ? "consolehome1" : "consolehome0");
+    if ($("consolebox").parentNode !== home) { home.appendChild($("consolebox")); }
+    $("consoletoggle0").classList.toggle("hidden", hasRun);
+    $("run").classList.toggle("hidden", !hasRun);
+  }
   function setConsole(on) {
     consoleOn = on; store.set("console", on);
     $("consolebox").classList.toggle("hidden", !on);
     ["consoletoggle", "consoletoggle0"].forEach(function (id) { $(id).textContent = on ? "Hide console" : "Show console"; $(id).classList.toggle("on", on); });
-    if (on) { $("run").classList.remove("hidden"); var c = $("console"); c.scrollTop = c.scrollHeight; }
+    placeConsole();
+    if (on) { var c = $("console"); c.scrollTop = c.scrollHeight; }
   }
   $("consoletoggle").addEventListener("click", function () { setConsole(!consoleOn); });
   $("consoletoggle0").addEventListener("click", function () { setConsole(!consoleOn); });
@@ -741,8 +754,8 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   var STATUS_TEXT = { running: "Running", complete: "Complete", partial: "Partial", failed: "Failed", cancelled: "Cancelled" };
   function renderRun(j) {
     var d = j.dash;
-    if (!d) { $("run").classList.toggle("hidden", !consoleOn); return; }
-    $("run").classList.remove("hidden");
+    placeConsole();
+    if (!d) { return; }
     var status = d.status;
     var s = $("runstatus"); s.className = "status " + status; s.innerHTML = ""; if (status === "running") { s.appendChild(el("span", "spin")); } s.appendChild(document.createTextNode(" " + (STATUS_TEXT[status] || status)));
     $("runmsg").textContent = d.cancel_requested && status === "running" ? "Cancelling after the current step…" : (j.result ? j.result.message : "");
@@ -1040,9 +1053,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     api("/api/session").then(function (s) {
       $("sesslink").value = s.url; $("sesslink").type = "password"; $("sessshow").textContent = "Show";
       var dl = $("sessinfo"); dl.innerHTML = "";
-      canStandby = !!s.standby;
-      $("stop").textContent = canStandby ? "Stop (keep Start button)" : "Stop the web interface";
-      $("shutdown").classList.toggle("hidden", !canStandby);
+      $("stop").textContent = "Stop (keep Start button)";
       [["Mode", s.background ? "Background (no terminal; stop it here or from the notification)" : "Foreground (in a terminal)"],
        ["Running since", when(s.started)], ["Process", String(s.pid)]].concat(s.lan ? [["Other devices", "Use Copy link, then replace 127.0.0.1 with this device's address"]] : [])
         .forEach(function (x) { dl.appendChild(el("dt", "", x[0])); dl.appendChild(el("dd", "", x[1])); });
@@ -1133,21 +1144,29 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   }
   $("doctorrun").addEventListener("click", loadDoctor);
   $("diagzip").addEventListener("click", function () { download("/api/reports/zip", { names: [], diagnostics: true }).catch(function (e) { toast(e.message); }); });
-  var canStandby = false;
+  var stopping = false;      // set once Stop or Shut down was sent: requests failing after that are expected
+  // Android shows the widget and the notification; elsewhere the terminal is the way back.
+  var onTermux = store.get("termux", /android|termux/i.test(navigator.userAgent));
+  var HOWTO = onTermux ? "Tap the UVT_Web_UI widget or Start in the notification, or run 'uvt --gui'"
+    : "Run 'uvt --gui' in a terminal (add --background to close the terminal afterwards)";
   var MSG = {
-    standby: "Start brings it back right here (no widget needed). Shut down turns it off completely.",
-    down: "The web interface is not running. Tap the UVT_Web_UI widget (or Start in its notification), or run 'uvt --gui'; this page reconnects by itself.",
+    standby: "Start brings it back right here. Shut down turns it off completely.",
+    down: "The web interface is not running. " + HOWTO + "; this page reconnects by itself.",
     stopping: "Stopping…",
-    off: "UVT is shut down. Tap the UVT_Web_UI widget or Start in the notification, or run 'uvt --gui'; this page reconnects by itself."
+    off: "UVT is shut down. " + HOWTO + "; this page reconnects by itself."
   };
   function stopServer(full) {
-    var ask = full ? "Shut down the web interface completely? Starting it again needs the widget, the notification or 'uvt --gui'."
-      : canStandby ? "Stop the web interface? This page keeps a Start button to bring it back." : "Stop the web interface?";
+    var ask = full ? "Shut down the web interface completely? To start it again: " + HOWTO.charAt(0).toLowerCase() + HOWTO.slice(1) + "."
+      : "Stop the web interface? This page keeps a Start button to bring it back.";
     if (!confirm(ask)) { return; }
+    stopping = true; clearTimeout(pollTimer);
     api("/api/shutdown", "POST", { full: !!full }).then(function (r) {
-      clearTimeout(pollTimer);
       showReconnect(r.standby ? MSG.stopping : MSG.off, "down", 1200);
-    }).catch(function (e) { toast(e.message); });
+    }).catch(function (e) {
+      // The connection can close before the answer arrives: the server is stopping either way.
+      if (e instanceof TypeError) { showReconnect(full ? MSG.off : MSG.stopping, "down", 1200); return; }
+      stopping = false; toast(e.message);
+    });
   }
   $("stop").addEventListener("click", function () { stopServer(false); });
   $("shutdown").addEventListener("click", function () { stopServer(true); });
@@ -1242,7 +1261,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   $("fshutdown").addEventListener("click", function () {
     if (!confirm("Shut down completely? Starting it again needs the widget, the notification or 'uvt --gui'.")) { return; }
     api("/api/shutdown", "POST", { full: true }).then(function () { showReconnect(MSG.off, "down"); })
-      .catch(function (e) { $("fatalmsg").textContent = e.message; });
+      .catch(function (e) { if (e instanceof TypeError) { showReconnect(MSG.off, "down"); } else { $("fatalmsg").textContent = e.message; } });
   });
   // Notice when the server stops while this page is open (Stop in the notification, 'uvt --gui --stop').
   var missed = 0;

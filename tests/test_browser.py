@@ -261,6 +261,7 @@ class BrowserTests(helpers.IsolatedCase):
         self.page.reload()
         self.page.locator("#fatalmsg", has_text="not running").wait_for(timeout=15000)
         self.assertTrue(self.page.locator("#fataloffline").is_visible())
+        self.assertIn("in a terminal", self.page.inner_text("#fatalmsg"))       # desktop wording, not the widget
         self.shot("10-off")
         # the widget (or Start in the "off" notification) brings the open tab back
         self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
@@ -268,6 +269,18 @@ class BrowserTests(helpers.IsolatedCase):
         self.page.locator("#fatal").wait_for(state="hidden", timeout=20000)
         self.assertEqual([e for e in self.errors if "ERR_CONNECTION_REFUSED" not in e and "503" not in e
                           and "Failed to fetch" not in e and "ERR_FAILED" not in e], [])
+
+    def test_console_button_opens_and_closes_without_a_check(self):
+        self.open()
+        self.wait_ready()
+        self.page.click("#consoletoggle0")
+        self.page.locator("#consolebox").wait_for(state="visible")
+        self.assertFalse(self.page.locator("#run").is_visible())                 # no empty run card, no second button
+        self.assertEqual(self.page.inner_text("#consoletoggle0"), "Hide console")
+        self.page.click("#consoletoggle0")
+        self.page.locator("#consolebox").wait_for(state="hidden")
+        self.assertEqual(self.page.inner_text("#consoletoggle0"), "Show console")
+        self.assertEqual(self.errors, [])
 
     def test_lost_tab_reconnects_without_a_restart(self):
         self.open()

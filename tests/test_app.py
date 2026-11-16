@@ -749,7 +749,7 @@ class WebSessionTests(helpers.IsolatedCase):
                 break
             time.sleep(0.2)
         self.assertTrue(session and session["standby"], "the standby listener did not answer")
-        self.assertEqual(session["pid"], first["pid"])                                   # same process, replaced in place
+        self.assertNotEqual(session["pid"], first["pid"])                                # a separate, small process
         self.assertEqual(stat.S_IMODE(os.stat(webui._session_path()).st_mode), 0o600)
         # the standby serves the page (so a reload works even without the offline copy) and says "stopped" for the rest
         status, body = webui._local_call(session, "/api/state")
@@ -764,7 +764,7 @@ class WebSessionTests(helpers.IsolatedCase):
         self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
         woken = webui.running_session()
         self.assertFalse(woken["standby"])
-        self.assertEqual((woken["pid"], woken["token"]), (first["pid"], first["token"]))
+        self.assertEqual(woken["token"], first["token"])
         self.assertEqual(webui._local_call(woken, "/api/state")[0], 200)
         # Shut down completely, from the full interface and from standby
         for to_standby_first in (False, True):
@@ -780,6 +780,50 @@ class WebSessionTests(helpers.IsolatedCase):
                 time.sleep(0.2)
             self.assertIsNone(webui.running_session())
             self.assertEqual(webui.load_session(), {"token": first["token"]})
+
+    def wait_for(self, predicate, seconds=20):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            value = predicate()
+            if value:
+                return value
+            time.sleep(0.2)
+        return predicate()
+
+    def test_background_start_through_a_launcher_process(self):
+        # Windows: a virtual environment's python.exe starts the real interpreter as a child with another
+        # pid. Simulate that launcher; the start must still be recognised (by its launch id).
+        original = webui.standby_mod.uvt_command
+        launcher = [sys.executable, "-c", "import subprocess, sys; sys.exit(subprocess.call(sys.argv[1:]))"]
+        webui.standby_mod.uvt_command = lambda *extra: launcher + original(*extra)
+        self.addCleanup(lambda: setattr(webui.standby_mod, "uvt_command", original))
+        port = self.free_port()
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False, wait=40), 0)
+        self.addCleanup(webui.stop_running)
+        self.assertFalse(webui.running_session()["standby"])
+
+    def test_foreground_server_stops_to_standby_too(self):
+        # A server started in a terminal ('uvt --gui', no --background) also leaves a Start button behind.
+        port = self.free_port()
+        python, args = integrate.app_target()
+        command = [python] + args + ["--gui", "--host", "127.0.0.1", "--port", str(port), "--no-browser"]
+        child_env = dict(os.environ)
+        child_env.pop(webui.BACKGROUND_ENV, None)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   env=child_env, text=True)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        self.addCleanup(webui.stop_running)
+        first = self.wait_for(lambda: (webui.running_session() or {}).get("port") == port and webui.running_session())
+        self.assertTrue(first and not first["standby"])
+        self.assertFalse(webui.load_session().get("background"))
+        self.assertEqual(webui.stop_running(standby=True), 0)
+        output, _ = process.communicate(timeout=30)
+        self.assertEqual(process.returncode, 0)
+        self.assertIn("keeps a Start button", output)
+        self.assertTrue(self.wait_for(lambda: (webui.running_session() or {}).get("standby")))
+        self.assertEqual(webui.start_background("127.0.0.1", port, open_browser=False), 0)
+        woken = webui.running_session()
+        self.assertEqual((woken["standby"], woken["token"]), (False, first["token"]))
 
     def test_cli_flags(self):
         calls = []

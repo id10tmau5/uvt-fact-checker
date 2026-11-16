@@ -242,6 +242,18 @@ function Wait-Web {
     return $false
 }
 
+# Wait until the web interface answers as the standby listener (Stop keeps a Start button). Returns $true when it did.
+function Wait-Standby {
+    param([int]$Seconds = 25)
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ((Get-Date) -lt $deadline) {
+        $ping = Invoke-Web -Path '/api/ping'
+        if ($null -ne $ping -and $ping.standby) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
 # Turn a SecureString into plain text (only for the environment of this window).
 function ConvertFrom-Secure {
     param([Security.SecureString]$Secure)
@@ -513,10 +525,20 @@ function Test-WebInterface {
     else { Add-Result '4 Web stop' 'FAIL' 'still answering after --gui --stop' }
     $again = Invoke-Native -Exe $UvtCmd -Arguments @('--gui', '--background', '--no-browser', '--port', [string]$Port)
     if ($again.Code -ne 0 -or -not (Wait-Web -Running $true)) { Add-Result '4 Web restart' 'FAIL' 'did not start a second time'; return }
-    # Windows has no standby: '--stop --standby' (what the Android notification sends) must still shut down fully.
+    Add-Result '4 Web restart' 'PASS' 'started again after a full stop'
+    # Stop with a Start button left behind (what the page's Stop does), then Start, then shut down completely.
     $standby = Invoke-Native -Exe $UvtCmd -Arguments @('--gui', '--stop', '--standby')
-    if ($standby.Code -eq 0 -and (Wait-Web -Running $false)) { Add-Result '4 Web restart + stop' 'PASS' 'restarted; --standby shuts down fully on Windows' }
-    else { Add-Result '4 Web restart + stop' 'FAIL' 'still answering after --gui --stop --standby' }
+    if ($standby.Code -ne 0 -or -not (Wait-Standby)) { Add-Result '4 Web standby' 'FAIL' 'no standby listener after --gui --stop --standby'; return }
+    $wake = Invoke-Native -Exe $UvtCmd -Arguments @('--gui', '--background', '--no-browser', '--port', [string]$Port)
+    $woken = $false
+    if ($wake.Code -eq 0) {
+        $ping = Invoke-Web -Path '/api/ping'
+        $woken = ($null -ne $ping -and $ping.app -and -not $ping.standby)
+    }
+    if (-not $woken) { Add-Result '4 Web standby' 'FAIL' 'Start from standby did not bring the web interface back'; return }
+    $off = Invoke-Native -Exe $UvtCmd -Arguments @('--gui', '--stop')
+    if ($off.Code -eq 0 -and (Wait-Web -Running $false)) { Add-Result '4 Web standby' 'PASS' 'Stop left a Start button; Start brought it back; Shut down turned it off' }
+    else { Add-Result '4 Web standby' 'FAIL' 'still answering after the final --gui --stop' }
 }
 
 # Step 5: one real check with the key from the environment (never saved).

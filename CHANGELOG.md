@@ -98,6 +98,14 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - Report filenames include the year and the video title.
 
 ### Fixed
+- Windows: `uvt --gui --background` reported "did not start" although the server was running (a venv's `python.exe`
+  is a launcher, so the server's pid never matched). Detached starts are now matched by a launch id.
+- The web interface's Stop now leaves the Start button on every platform and for terminal-started servers too: the
+  standby listener runs as its own detached process instead of replacing the server in place.
+- Web interface: **Show console** with no check running opened an empty run card with a second console button and
+  did not close again; the console now opens under the Check form and toggles. The "not running" texts name the
+  widget and notification only on Android (elsewhere `uvt --gui`). Shut down completely is always shown, and a
+  stopping server no longer produces "Failed to fetch" messages.
 
 - OpenAI model selection could pick an image model (reverse-alphabetical sort).
 - Retired hard-coded model names for xAI and the Anthropic fallback.

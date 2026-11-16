@@ -38,7 +38,7 @@
 | `exitcodes.py` | The exit codes, defined once. |
 | `integrate.py` | `uvt --install`: launcher, compatibility stub, Android shortcuts and share hook. |
 | `webui.py`, `webui.html` | Local web interface: JSON API and the single page (dashboard, library, keys, settings, system). |
-| `standby.py` | The web interface's standby listener after Stop (page, ping, Start, Shut down; started by `__main__.py` without the CLI) and the helpers it shares with `webui.py`: session file, Host/token checks, response headers, offline service worker. Stop replaces the server process in place with it (`exec`), and Start replaces it back, so the pid, port and token stay the same. |
+| `standby.py` | The web interface's standby listener after Stop (page, ping, Start, Shut down; started by `__main__.py` without the CLI) and the helpers it shares with `webui.py`: session file, Host/token checks, response headers, offline service worker. Stop starts it as a separate detached process and exits; Start starts a detached full server and the listener exits. The port and token stay the same; each detached start carries a launch id (`UVT_WEB_LAUNCH`) recorded in the session file, because on Windows a venv's `python.exe` is a launcher whose pid differs from the server's. |
 | `progress.py` | Structured progress events, the dashboard reducer and cooperative job cancellation. |
 | `library.py` | Report notes/tags/pin/lock, search, sections, 30-day trash, zip and diagnostics bundle. |
 | `updater.py` | Records the install checkout; checks for and installs updates with git and the installer. |

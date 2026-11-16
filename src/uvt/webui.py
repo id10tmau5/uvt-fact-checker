@@ -20,8 +20,6 @@ import os
 import re
 import secrets
 import socket
-import subprocess
-import sys
 import threading
 import time
 import urllib.parse
@@ -339,7 +337,7 @@ class Handler(BaseHTTPRequestHandler):
                                     "lan": ("http://%s:%d/#t=%s" % (lan_address(), self.state.port, self.state.token))
                                     if self.state.host in ("0.0.0.0", "::") else "",
                                     "background": self.state.background, "pid": os.getpid(),
-                                    "standby": standby_mod.standby_supported(self.state.background),
+                                    "standby": True, "termux": env.IS_TERMUX,
                                     "started": self.state.started})
         if route == "/api/state":
             return self._send(200, public_state(self.state))
@@ -464,7 +462,7 @@ class Handler(BaseHTTPRequestHandler):
                 busy = self.state.job["status"] == "running"
             if busy:
                 return self._send(409, {"error": "A job is still running. Wait for it to finish, then stop the web interface."})
-            full = bool(payload.get("full")) or not standby_mod.standby_supported(self.state.background)
+            full = bool(payload.get("full"))
             self.state.stop_mode = "full" if full else "standby"
             self._send(200, {"ok": True, "standby": not full})
             threading.Thread(target=self.state.server.shutdown, daemon=True).start()
@@ -611,7 +609,7 @@ def make_server(host, port, keystore, token=None):
 
 
 # -- session file, "already running", background mode, standby and stop -------------------
-BACKGROUND_LOG = "web.log"
+BACKGROUND_LOG = standby_mod.BACKGROUND_LOG
 _session_path = standby_mod.session_path
 _local_call = standby_mod.local_call
 
@@ -700,22 +698,11 @@ def start_background(host, port, open_browser=True, wait=25):
         return _open_existing(existing, host, open_browser, "The web interface is running: ")
     command = standby_mod.uvt_command("--gui", "--host", host, "--port", str(port), "--no-browser")
     log_path = os.path.join(env.config_dir(), BACKGROUND_LOG)
-    os.makedirs(env.config_dir(), exist_ok=True)
-    child_env = dict(os.environ, **{BACKGROUND_ENV: "1"})
-    options = {"stdin": subprocess.DEVNULL, "env": child_env, "close_fds": True}
-    if os.name == "nt":
-        options["creationflags"] = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    else:
-        options["start_new_session"] = True           # survives the terminal (and Termux session) closing
-    # Owner-only: the server prints its session link into this log.
-    with os.fdopen(os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as log:
-        log.write("\n=== %s starting the web interface in the background ===\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
-        log.flush()
-        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT, **options)
+    launch, process = standby_mod.spawn_detached(command, {BACKGROUND_ENV: "1"})
     deadline = time.time() + wait
     while time.time() < deadline:
         session = running_session()
-        if session and session.get("pid") == process.pid and not session.get("standby"):
+        if session and session.get("launch") == launch and not session.get("standby"):
             url = link_for(host, session["port"], session["token"])
             console.plain("[OK]".ljust(console.TAG_WIDTH) + "Running in the background: " + url)   # not logged: token
             console.info("This terminal can be closed. Stop it from the page (System tab), the notification, or 'uvt --gui --stop'.")
@@ -729,20 +716,31 @@ def start_background(host, port, open_browser=True, wait=25):
     return 1
 
 
-def enter_standby(host, port, token):
-    """Replace this process with the standby listener (same pid, same port, same token)."""
+def enter_standby(host, port, token, background):
+    """Start the standby listener as its own process; this process then exits."""
     command = standby_mod.uvt_command(STANDBY_ARG, host, str(port))
-    os.environ[TOKEN_ENV] = token
-    console.info("Web interface stopped; standing by so the page or the notification can start it again.")
     try:
-        sys.stdout.flush()
-        sys.stderr.flush()
-        os.execv(command[0], command)
+        standby_mod.spawn_detached(command, {TOKEN_ENV: token})
     except OSError as exc:
-        os.environ.pop(TOKEN_ENV, None)
         console.warn("Could not stand by (%s); the web interface is off." % exc)
-        notify.clear_web_notification()
-        standby_mod.show_off_notification()
+        if background:
+            notify.clear_web_notification()
+            standby_mod.show_off_notification()
+        return
+    console.info("Web interface stopped. The page keeps a Start button; 'uvt --gui --stop' turns it off completely.")
+
+
+def _make_server_waiting(host, port, keystore, token, handoff):
+    """Create the server. After a hand-over (restart or Start from standby) the old process may
+    still hold the port for a moment, so keep trying for a few seconds."""
+    deadline = time.time() + (8 if handoff else 0)
+    while True:
+        try:
+            return make_server(host, port, keystore, token=token)
+        except OSError:
+            if time.time() >= deadline:
+                raise
+            time.sleep(0.25)
 
 
 def serve(host, port, keystore, open_browser=True):
@@ -751,17 +749,19 @@ def serve(host, port, keystore, open_browser=True):
     if existing:
         return _open_existing(existing, host, open_browser, "Already running; opening it: ")
     background = os.environ.pop(BACKGROUND_ENV, "") == "1"
+    launch = standby_mod.take_launch_id()
     # The token survives restarts (kept in a file only this user can read), so a browser tab that lost it
     # can be reopened from the widget or the terminal without starting a new server.
-    token = os.environ.pop(TOKEN_ENV, "") or load_session().get("token") or secrets.token_urlsafe(24)
+    handed_token = os.environ.pop(TOKEN_ENV, "")
+    token = handed_token or load_session().get("token") or secrets.token_urlsafe(24)
     try:
-        server, state = make_server(host, port, keystore, token=token)
+        server, state = _make_server_waiting(host, port, keystore, token, handoff=bool(handed_token))
     except OSError as exc:
         console.error("The web interface could not start on %s:%s (%s). Try another --port." % (host, port, exc))
         return 1
     state.background = background
     actual_port = server.server_address[1]
-    save_session({"token": state.token, "host": host, "port": actual_port, "pid": os.getpid(),
+    save_session({"token": state.token, "host": host, "port": actual_port, "pid": os.getpid(), "launch": launch,
                   "started": int(time.time()), "background": background})
     url = link_for(host, actual_port, state.token)
     console.section("UVT Web Interface")
@@ -799,8 +799,8 @@ def serve(host, port, keystore, open_browser=True):
         standby_mod.forget_server()                    # keep the token, forget the dead server
         if held:
             notify.wake_lock(False)
-    if state.stop_mode == "standby" and standby_mod.standby_supported(background):
-        enter_standby(host, actual_port, state.token)  # returns only if that failed
+    if state.stop_mode == "standby":
+        enter_standby(host, actual_port, state.token, background)
         return 0
     if background:
         notify.clear_web_notification()
