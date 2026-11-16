@@ -16,6 +16,7 @@ param(
     [switch]$Yes,
     [switch]$DryRun,
     [switch]$SkipDeps,
+    [switch]$Uninstall,
     [switch]$Help
 )
 
@@ -35,11 +36,13 @@ function Write-Status {
 # Show usage.
 function Show-Usage {
     Write-Host @"
-Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Yes] [-DryRun] [-SkipDeps]
+Usage: powershell -ExecutionPolicy Bypass -File .\install.ps1 [-Yes] [-DryRun] [-SkipDeps] [-Uninstall]
 
-  -Yes       Do not ask before installing packages.
-  -DryRun    Show what would be done; change nothing.
-  -SkipDeps  Install UVT itself but no dependencies (for re-installs).
+  -Yes        Do not ask before installing packages.
+  -DryRun     Show what would be done; change nothing.
+  -SkipDeps   Install UVT itself but no dependencies (for re-installs).
+  -Uninstall  Remove UVT and everything it created (asks first; with -DryRun only
+              lists it). Saved reports are kept unless you say otherwise.
 
 Installs to: $InstallDir  (override with the UVT_INSTALL_DIR environment variable)
 After installing, open a new terminal and run:  uvt --doctor
@@ -212,8 +215,27 @@ function Write-Result {
     }
 }
 
+# Remove UVT: the installed app does the work ('uvt --uninstall'), so the
+# installer and the app always agree on what UVT created.
+function Invoke-Uninstall {
+    $app = Join-Path $InstallDir 'uvt.pyz'
+    if (-not (Test-Path -LiteralPath $app)) {
+        Write-Status 'INFO' ("No installed app at {0}; nothing to uninstall there." -f $app)
+        Write-Status 'INFO' 'If UVT lives elsewhere, set UVT_INSTALL_DIR to that folder and run this again.'
+        return 0
+    }
+    $runtime = Join-Path $InstallDir 'venv\Scripts\python.exe'
+    if (-not (Test-Path -LiteralPath $runtime)) { $runtime = Find-Python }
+    $arguments = @($app, '--uninstall')
+    if ($Yes) { $arguments += '--yes' }
+    if ($DryRun) { $arguments += '--dry-run' }
+    & $runtime @arguments | Out-Host
+    return $LASTEXITCODE
+}
+
 function Invoke-Main {
     if ($Help) { Show-Usage; return 0 }
+    if ($Uninstall) { return (Invoke-Uninstall) }
     $python = Find-Python
     Write-Status 'INFO' ("Python: {0}" -f $python)
     $archive = Get-Archive -Python $python

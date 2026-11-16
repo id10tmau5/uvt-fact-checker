@@ -21,6 +21,7 @@ ASSUME_YES=0
 DRY_RUN=0
 SKIP_DEPS=0
 FORCE_HOOKS=0
+UNINSTALL=0
 PLATFORM=""
 PYTHON=""
 TERMUX_PACKAGES=(python-cryptography ffmpeg termux-api which python-numpy python-torch rust binutils cmake ninja)
@@ -40,6 +41,8 @@ Usage: ./install.sh [options]
   -n, --dry-run    Show what would be done; change nothing.
       --skip-deps  Install UVT itself but no dependencies (for re-installs).
       --force      Replace an existing Android share hook that UVT did not create.
+      --uninstall  Remove UVT and everything it created (asks first; with --dry-run
+                   only lists it). Saved reports are kept unless you say otherwise.
   -h, --help       Show this help.
 
 Installs to: $INSTALL_DIR  (override with UVT_INSTALL_DIR)
@@ -56,6 +59,7 @@ parse_args() {
             -n|--dry-run) DRY_RUN=1 ;;
             --skip-deps) SKIP_DEPS=1 ;;
             --force) FORCE_HOOKS=1 ;;
+            --uninstall) UNINSTALL=1 ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; die "Unknown option: $1" ;;
         esac
@@ -241,10 +245,30 @@ report_result() {
     fi
 }
 
+# Remove UVT: the installed app does the work ('uvt --uninstall'), so the
+# installer and the app always agree on what UVT created.
+uninstall_uvt() {
+    local app="$INSTALL_DIR/uvt.pyz" runtime="$PYTHON"
+    [[ -x "$INSTALL_DIR/venv/bin/python" ]] && runtime="$INSTALL_DIR/venv/bin/python"
+    if [[ ! -f "$app" ]]; then
+        say "INFO" "No installed app at $app; nothing to uninstall there."
+        say "INFO" "If UVT lives elsewhere, run:  UVT_INSTALL_DIR=/that/folder ./install.sh --uninstall"
+        return 0
+    fi
+    local flags=(--uninstall)
+    [[ "$ASSUME_YES" -eq 1 ]] && flags+=(--yes)
+    [[ "$DRY_RUN" -eq 1 ]] && flags+=(--dry-run)
+    "$runtime" "$app" "${flags[@]}"
+}
+
 main() {
     parse_args "$@"
     detect_platform
     find_python
+    if [[ "$UNINSTALL" -eq 1 ]]; then
+        uninstall_uvt
+        return
+    fi
     ensure_archive
     install_deps
     install_app

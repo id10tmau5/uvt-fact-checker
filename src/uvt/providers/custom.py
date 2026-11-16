@@ -101,12 +101,14 @@ def provider_class(name, spec):
         custom = True
 
         def __init__(self, api_key="", settings=None):
+            # A model saved with the provider wins unless the user pinned another one (models.<name> or --model).
+            # Set before the base class reads the pinned model.
+            settings = dict(settings or {})
+            pinned = (settings.get("models") or {}).get(name)
+            if not pinned and spec.get("model"):
+                settings["models"] = dict(settings.get("models") or {}, **{name: spec["model"]})
             super().__init__(api_key, settings)
             self.timeout = max(self.timeout, 300)  # self-hosted models can be slow
-            # A model saved with the provider wins unless the user pinned another one.
-            pinned = (self.settings.get("models") or {}).get(self.id)
-            if not pinned and spec.get("model"):
-                self.settings = dict(self.settings, models=dict(self.settings.get("models") or {}, **{self.id: spec["model"]}))
 
         def discover(self):
             """List the endpoint's models (some services do not offer a list; the saved model is used then)."""
