@@ -19,6 +19,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import threading
 import time
@@ -563,10 +564,17 @@ class Handler(BaseHTTPRequestHandler):
         raw_name = urllib.parse.unquote(self.headers.get("X-Filename") or "upload.bin")
         name = _UPLOAD_NAME_RE.sub("_", os.path.basename(raw_name)).strip(". ") or "upload.bin"
         folder = env.ensure_dir(os.path.join(env.temp_root(), "uploads"))
-        path = os.path.join(folder, "%s_%s" % (time.strftime("%Y%m%d_%H%M%S"), name[-120:]))
+        if not has_room_for(folder, length):
+            self.close_connection = True
+            return self._send(507, {"error": "Not enough free space on this device for a file this size."})
+        try:
+            path, descriptor = create_upload_file(folder, name)
+        except OSError as exc:
+            self.close_connection = True
+            return self._send(500, {"error": "Could not store the upload: %s" % exc})
         remaining = length
         try:
-            with open(path, "wb") as handle:
+            with os.fdopen(descriptor, "wb") as handle:
                 while remaining > 0:
                     chunk = self.rfile.read(min(1024 * 1024, remaining))
                     if not chunk:
@@ -579,6 +587,37 @@ class Handler(BaseHTTPRequestHandler):
                 os.remove(path)
             return self._send(400, {"error": "Upload failed: %s" % exc})
         return self._send(200, {"path": path})
+
+
+UPLOAD_SPARE_BYTES = 200 * 1024 * 1024     # left free after an upload, for the audio extract and the report
+
+
+def has_room_for(folder, size):
+    """Return True when folder's drive can take size bytes and still keep some spare room."""
+    try:
+        return shutil.disk_usage(folder).free >= size + UPLOAD_SPARE_BYTES
+    except OSError:
+        return True                         # unknown: let the write itself fail if it must
+
+
+def create_upload_file(folder, name):
+    """Create a new, empty upload file and return (path, open descriptor).
+
+    The name is time-stamped; two uploads with the same name in the same
+    second get "-2", "-3" ... instead of overwriting each other. O_EXCL makes
+    the check-and-create a single step, so parallel uploads cannot collide.
+    """
+    stem = "%s_%s" % (time.strftime("%Y%m%d_%H%M%S"), name[-120:])
+    base, ext = os.path.splitext(stem)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    for attempt in range(1, 1000):
+        candidate = stem if attempt == 1 else "%s-%d%s" % (base, attempt, ext)
+        path = os.path.join(folder, candidate)
+        try:
+            return path, os.open(path, flags, 0o600)
+        except FileExistsError:
+            continue
+    raise OSError("too many uploads with the same name")
 
 
 def lan_address():

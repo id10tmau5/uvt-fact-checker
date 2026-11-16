@@ -1,0 +1,22 @@
+# ==============================================================================
+#  Script Name      : feature_request.yml
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Issue form for feature ideas.
+#  Requirements     : GitHub issue forms
+#  Associated Files : CONTRIBUTING.md
+# ==============================================================================
+name: Feature request
+description: An idea for UVT.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would this help with?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How might it work?

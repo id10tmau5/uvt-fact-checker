@@ -1,0 +1,14 @@
+# ==============================================================================
+#  Script Name      : config.yml
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Issue chooser settings: points security reports to
+#                     private reporting.
+#  Requirements     : GitHub issue forms
+#  Associated Files : SECURITY.md
+# ==============================================================================
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/id10tmau5/uvt-fact-checker/security/advisories/new
+    about: Please do not open public issues for vulnerabilities.
