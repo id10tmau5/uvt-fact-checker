@@ -20,7 +20,11 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 
 ### Added
 - `scripts/Test-Windows.ps1`: unattended Windows acceptance test (questions first, then dry run, install, `uvt`
-  command, background web interface, one real check and a second install; PASS/FAIL summary on the Desktop).
+  command, background web interface, one real check and a second install; PASS/FAIL summary on the Desktop) Reopens
+  itself as a normal user when started elevated; asks for the repository folder, clone URL (SSH by default) and
+  install folder.
+- `install.ps1` remembers a custom `UVT_INSTALL_DIR` as a user variable, so later installs and **Update UVT**
+  reinstall to the same folder.
 - **Research engine.** Claims are extracted from the whole transcript (chunked), de-duplicated and ranked; each
   important claim is researched on its own; verdicts use a nine-level vocabulary with a confidence level.
 - **Live evidence sources:** provider web search (OpenAI, Anthropic, Gemini, Perplexity, xAI), SearXNG, Brave, Tavily
