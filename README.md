@@ -19,6 +19,69 @@ verdicts, clickable citations, a short shareable debunk and the full transcript.
 It is built for Android/Termux first (one tap from the home screen or the share sheet) and also runs on Linux and
 Windows. There is a command line, an interactive menu and a local web interface.
 
+## Quick start
+
+Three steps. The first install takes a while: it downloads the speech model's dependencies (PyTorch, 1–3 GB).
+
+**1. Install** (details for each platform under [Install](#install))
+
+Android — install [Termux](https://f-droid.org/packages/com.termux/),
+[Termux:API](https://f-droid.org/packages/com.termux.api/) and
+[Termux:Widget](https://f-droid.org/packages/com.termux.widget/) from F-Droid, then in Termux:
+
+```bash
+pkg install git python && git clone https://github.com/id10tmau5/uvt-fact-checker.git ~/uvt-fact-checker && bash ~/uvt-fact-checker/install.sh
+```
+
+Linux (needs git, Python 3.9+ and ffmpeg):
+
+```bash
+git clone https://github.com/id10tmau5/uvt-fact-checker.git ~/uvt-fact-checker && bash ~/uvt-fact-checker/install.sh
+```
+
+Windows, in PowerShell (needs git, Python 3.9+ and ffmpeg: `winget install --id Git.Git -e`,
+`winget install --id Python.Python.3.13 -e`, `winget install --id Gyan.FFmpeg -e`):
+
+```powershell
+git clone https://github.com/id10tmau5/uvt-fact-checker.git "$env:USERPROFILE\uvt-fact-checker"; powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\install.ps1"
+```
+
+**2. Get an API key** for one AI provider from the [table below](#get-an-api-key). Google Gemini has a free tier, so
+it is the quickest way to try UVT. No key at all? UVT still transcribes (`--no-ai`), or point it at a local model
+(Ollama, LM Studio) with the *Custom / Local* provider.
+
+**3. Open a new terminal and run your first check:**
+
+```bash
+uvt --gui                                        # web interface: paste the key in the Keys tab, then a link in Check
+uvt "https://www.youtube.com/watch?v=jNQXAC9IVRw"  # or straight from the command line; it asks for the provider and key
+```
+
+On Android, add the **UVT_Quick_Check** widget to your home screen, or share a video link to Termux from any app.
+
+## Get an API key
+
+UVT needs one key, for the AI provider you choose. The research services are optional extras that improve the
+evidence. Add keys with `uvt --keys`, in the web interface's **Keys** tab, or for one run with an environment
+variable named `UVT_KEY_<NAME>` (for example `UVT_KEY_GEMINI`). Keys are stored encrypted; see
+[API keys and security](#api-keys-and-security).
+
+| Service | Used for | Where to get the key | Name in UVT | Notes |
+| --- | --- | --- | --- | --- |
+| Google Gemini | AI provider | [Google AI Studio → API keys](https://aistudio.google.com/app/apikey) | `gemini` | Free tier available; its built-in Google Search needs a paid tier, so free keys use UVT's own research |
+| OpenAI (ChatGPT) | AI provider | [OpenAI Platform → API keys](https://platform.openai.com/api-keys) | `openai` | Prepaid API credits; separate from a ChatGPT subscription |
+| Anthropic (Claude) | AI provider | [Claude Console → API keys](https://platform.claude.com/settings/keys) | `anthropic` | Prepaid API credits; separate from a Claude subscription |
+| Perplexity | AI provider | [Perplexity API console](https://console.perplexity.ai) | `perplexity` | Create an API group first, then a key |
+| xAI (Grok) | AI provider | [xAI Console → API keys](https://console.x.ai/team/default/api-keys) | `xai` | Prepaid API credits |
+| DeepSeek | AI provider | [DeepSeek Platform → API keys](https://platform.deepseek.com/api_keys) | `deepseek` | Top up a balance first; no built-in web search, so UVT does the research |
+| Custom / Local | AI provider | none (your own server) | `local` | Ollama, LM Studio, llama.cpp or any OpenAI-compatible server |
+| Google Fact Check Tools | Published fact checks per claim (optional) | [Enable the API](https://console.cloud.google.com/apis/library/factchecktools.googleapis.com), then [create an API key](https://console.cloud.google.com/apis/credentials) | `google_factcheck` | Needs a Google Cloud project; restrict the key to this API |
+| Brave Search | Web research (optional) | [Brave Search API → API keys](https://api-dashboard.search.brave.com/app/keys) | `brave` | Choose the Search plan; includes monthly free credit |
+| Tavily | Web research (optional) | [Tavily → API keys](https://app.tavily.com/home) | `tavily` | Free plan with monthly credits, no card |
+
+Plans and free allowances change; check each provider's pricing page before relying on them. Keyless research
+(DuckDuckGo, Wikipedia) and [SearXNG](https://docs.searxng.org/) (your own instance) need no key at all.
+
 ## Install
 
 The commands below clone the repository with plain `git`, which works whenever the repository is public. While it is
@@ -72,15 +135,16 @@ git clone https://github.com/id10tmau5/uvt-fact-checker.git "$env:USERPROFILE\uv
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\install.ps1"
 ```
 
-To install somewhere other than `%LOCALAPPDATA%\UVT` (for example a roomier drive), set `UVT_INSTALL_DIR` first;
-the installer remembers it for later installs and **Update UVT**. Open a new terminal afterwards and run `uvt --doctor`. Install ffmpeg with `winget install --id Gyan.FFmpeg -e`.
+Open a new terminal afterwards and run `uvt --doctor`. Install ffmpeg with `winget install --id Gyan.FFmpeg -e`. To
+install somewhere other than `%LOCALAPPDATA%\UVT` (for example a roomier drive), set `UVT_INSTALL_DIR` first; the
+installer remembers it for later installs and **Update UVT**.
 
-To test a Windows install end to end without babysitting it, run the acceptance test (from an Administrator
-window it reopens itself as a normal user first). It asks everything at the start (missing tools, the repository folder and clone URL — SSH by
-default, so your SSH agent handles sign-in — the install folder with its free space, an API key used only
-for this run, a test video),
-then dry-runs and runs the installer, checks `uvt`, the background web interface, one real check and a second install,
-and writes `summary.txt` and `log.txt` to a `UVT-Windows-Test-<time>` folder on the Desktop:
+To test a Windows install end to end without babysitting it, run the acceptance test (from an Administrator window it
+reopens itself as a normal user first). It asks everything at the start — missing tools, the repository folder and
+clone URL (SSH by default, so your SSH agent handles sign-in), the install folder with its free space, an API key used
+only for this run and a test video — then dry-runs and runs the installer, checks `uvt`, the background web
+interface, one real check and a second install, and writes `summary.txt` and `log.txt` to a
+`UVT-Windows-Test-<time>` folder on the Desktop:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\scripts\Test-Windows.ps1"
@@ -120,7 +184,7 @@ app storage.
 No sign-in at all: download the project ZIP, unpack it, and run the installer from the unpacked folder
 (`bash install.sh`, or `install.ps1` on Windows).
 
-## Quick start
+## Everyday use
 
 ```bash
 uvt                                   # interactive menu

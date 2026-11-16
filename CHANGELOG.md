@@ -25,6 +25,8 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
   install folder.
 - `scripts/Test-Windows.ps1` defaults to the `main` branch and to the clone it runs from (and that clone's
   origin, so forks test themselves); otherwise `source\repos` or the profile folder.
+- README: a **Quick start** (install, get a key, first check) at the top and a **Get an API key** table linking
+  each provider's and research service's key page, with the key's name in UVT.
 - `install.ps1` remembers a custom `UVT_INSTALL_DIR` as a user variable, so later installs and **Update UVT**
   reinstall to the same folder.
 - **Research engine.** Claims are extracted from the whole transcript (chunked), de-duplicated and ranked; each
