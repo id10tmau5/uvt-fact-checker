@@ -484,6 +484,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   // while the same server keeps running. "New session link" in System replaces it.
   var token = "";
   var tm = location.hash.match(/t=([\w-]+)/);
+  // Remember the session token for this tab and for reloads.
   function keepToken(value) { token = value; try { localStorage.setItem("uvt-token", value); sessionStorage.setItem("uvt-token", value); } catch (e) {} }
   if (tm) { keepToken(tm[1]); try { history.replaceState(null, "", location.pathname); } catch (e) {} }
   else { try { token = localStorage.getItem("uvt-token") || sessionStorage.getItem("uvt-token") || ""; } catch (e) {} }
@@ -494,6 +495,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   var $ = function (id) { return document.getElementById(id); };
   var state = null, clockSkew = 0;
 
+  // Call a JSON API route with the session token; rejects with the server's error text.
   function api(path, method, body, raw) {
     var opts = { method: method || "GET", headers: { "X-UVT-Token": token } };
     if (raw) { opts.body = raw.body; opts.headers["X-Filename"] = encodeURIComponent(raw.name); }
@@ -506,42 +508,57 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       });
     });
   }
+  // POST to a route that returns a file and save it under the server's file name.
   function download(path, body) {
     return api(path, "POST", undefined, { body: JSON.stringify(body), name: "", blob: true }).then(function (r) {
       if (!r.blob) { throw new Error("Download failed."); }
       saveBlob(r.blob, r.name || "uvt.zip");
     });
   }
+  // Save a Blob through a temporary link (works without a download API).
   function saveBlob(blob, name) {
     var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
   }
+  // Escape text for safe use inside HTML.
   function esc(s) { return String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  // Create an element with an optional class and text.
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) { e.className = cls; } if (text !== undefined) { e.textContent = text; } return e; }
+  // Show a status message under a form, coloured by kind (ok, bad ...).
   function setMsg(e, text, kind) { e.textContent = text || ""; e.className = "msg " + (kind || ""); }
+  // Replace a <select>'s options with [value, label] pairs and pick a value.
   function fill(select, options, value) {
     select.innerHTML = "";
     options.forEach(function (o) { var e = el("option"); e.value = o[0]; e.textContent = o[1]; select.appendChild(e); });
     if (value !== undefined && value !== null) { select.value = value; }
   }
+  // Format seconds as m:ss or h:mm:ss.
   function dur(sec) {
     sec = Math.max(0, Math.round(sec || 0));
     var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
     return (h ? h + ":" + (m < 10 ? "0" : "") : "") + m + ":" + (s < 10 ? "0" : "") + s;
   }
+  // Format a Unix time as a local time of day.
   function clock(ts) { return ts ? new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "–"; }
+  // Format a Unix time as a local date and time.
   function when(ts) { return ts ? new Date(ts * 1000).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "never"; }
+  // Current time in server seconds (corrected for clock difference).
   function now() { return Date.now() / 1000 + clockSkew; }
+  // CSS class for a verdict, e.g. 'Mostly true' -> v-MOSTLY-TRUE.
   function vclass(v) { return "v-" + String(v || "").toUpperCase().replace(/\s+/g, "-"); }
+  // Coloured verdict badge.
   function verdictChip(v) { var s = el("span", "verdict " + vclass(v), v || "?"); return s; }
   var toastTimer = null;
+  // Show a short notice, optionally with one action button.
   function toast(text, actLabel, act, ms) {
     if (stopping || !$("fatal").classList.contains("hidden")) { return; }    // the stopped screen says it all
     $("toasttext").textContent = text; var b = $("toastact");
     b.classList.toggle("hidden", !act); b.textContent = actLabel || ""; b.onclick = function () { hideToast(); act(); };
     $("toast").classList.remove("hidden"); clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, ms || 5000);
   }
+  // Hide the notice.
   function hideToast() { $("toast").classList.add("hidden"); }
+  // Copy text to the clipboard and confirm on the button.
   function copy(text, button) {
     var done = function () { if (button) { var o = button.textContent; button.textContent = "Copied ✓"; setTimeout(function () { button.textContent = o; }, 1400); } else { toast("Copied."); } };
     if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, function () { window.prompt("Copy the text below:", text); }); }
@@ -550,6 +567,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 
   // ---------------------------------------------------------------- theme
   var themes = ["system", "light", "dark"], theme = store.get("theme", "system");
+  // Apply the chosen theme (system, light or dark).
   function applyTheme() { if (theme === "system") { document.documentElement.removeAttribute("data-theme"); } else { document.documentElement.setAttribute("data-theme", theme); } $("theme").title = "Theme: " + theme; }
   $("theme").addEventListener("click", function () { theme = themes[(themes.indexOf(theme) + 1) % 3]; store.set("theme", theme); applyTheme(); toast("Theme: " + theme); });
   applyTheme();
@@ -561,10 +579,12 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     s = s.replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
     return s.replace(/\\([\[\]|])/g, "$1");
   }
+  // Build a safe external link; returns null for anything but plain http(s) URLs.
   function anchor(url, html) {
     if (!/^https?:\/\/[^\s"'<>`]+$/.test(url)) { return null; }
     return '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + html + "</a>";
   }
+  // Render inline Markdown (code, links, bare URLs, emphasis) with escaping.
   function inline(s) {
     var re = /`([^`]+)`|\[((?:\\.|[^\]\\])+)\]\((https?:\/\/[^\s)]+)\)|(https?:\/\/[^\s<>)\]]+)/g, out = "", last = 0, m, a;
     while ((m = re.exec(s)) !== null) {
@@ -576,9 +596,12 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     }
     return out + fmt(s.slice(last));
   }
+  // Render report Markdown to HTML. Everything is escaped first; only known syntax becomes tags.
   function render(md) {
     var out = [], list = [], para = [];
+    // Close open lists down to the given nesting depth.
     function closeLists(depth) { while (list.length > depth) { out.push("</" + list.pop() + ">"); } }
+    // Emit the pending paragraph.
     function flush() { if (para.length) { out.push("<p>" + inline(para.join(" ")) + "</p>"); para = []; } }
     md.split("\n").forEach(function (line) {
       var h = line.match(/^(#{1,4})\s+(.*)$/), li = line.match(/^(\s*)(-|\d+\.)\s+(.*)$/);
@@ -601,6 +624,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 
   // ---------------------------------------------------------------- tabs
   var TABS = ["check", "reports", "keys", "settings", "system"], currentTab = "check";
+  // Switch tabs, update ARIA state and load the tab's data.
   function showTab(name) {
     currentTab = name;
     TABS.forEach(function (t) {
@@ -632,6 +656,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     provs.push(["none", "Skip fact-check (transcript only)"]);
     return provs;
   }
+  // Fetch settings, providers and keys, then fill every form.
   function loadState() {
     return api("/api/state").then(function (s) {
       state = s;
@@ -659,6 +684,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   // ---------------------------------------------------------------- custom providers (Settings tab)
   // Lists the user's OpenAI-compatible providers with a Remove button, and fills the add form from a preset.
   var cpPresets = [];
+  // List user-added providers with Remove buttons and fill the preset menu.
   function renderCustomProviders() {
     var list = $("customlist"); list.innerHTML = "";
     var mine = state.providers.filter(function (p) { return p.custom; });
@@ -696,6 +722,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       return loadState();
     }).catch(function (e) { setMsg($("cpmsg"), e.message, "bad"); });
   });
+  // Draw the Keys tab: one row per provider and research service with status and 'Get a key' link.
   function renderKeys() {
     var rows = state.providers.filter(function (p) { return p.needs_key; }).map(function (p) { return { id: p.id, label: p.label, has_key: p.has_key, key_url: p.key_url, kind: p.custom ? "Custom AI provider" : "AI provider" }; })
       .concat(state.services.map(function (s) { return { id: s.id, label: s.label, has_key: s.has_key, key_url: s.key_url, kind: "Search / fact check" }; }));
@@ -778,6 +805,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     $("consoletoggle").classList.toggle("hidden", !hasRun);
     if (!hasRun) { showIdleRun(); }
   }
+  // Show the run card in its idle state, used when the console is on with no job running.
   function showIdleRun() {
     var s = $("runstatus"); s.className = "status"; s.textContent = "Idle";
     $("runmsg").textContent = "";
@@ -787,6 +815,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     $("clkelapsed").dataset.start = ""; $("clkelapsed").dataset.end = ""; $("clkelapsed").textContent = "0:00";
     ["cancel", "openreport", "newrun"].forEach(function (id) { $(id).classList.add("hidden"); });
   }
+  // Show or hide the live console and remember the choice.
   function setConsole(on) {
     consoleOn = on; store.set("console", on);
     $("consolebox").classList.toggle("hidden", !on);
@@ -796,6 +825,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   }
   $("consoletoggle").addEventListener("click", function () { setConsole(!consoleOn); });
   $("consoletoggle0").addEventListener("click", function () { setConsole(!consoleOn); });
+  // Append console lines, keeping the view pinned to the bottom if it already was.
   function appendLog(target, entries) {
     var box = $(target), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
     entries.forEach(function (e) {
@@ -806,6 +836,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     });
     if (entries.length && atEnd) { box.scrollTop = box.scrollHeight; }
   }
+  // Fetch the current job's progress and redraw; reschedules itself while a job runs.
   function poll() {
     clearTimeout(pollTimer);
     api("/api/job?since=" + logNext).then(function (j) {
@@ -827,6 +858,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       }
     });
   }
+  // Handle a finished job once: desktop notification and the 'open report' prompt.
   function finished(j) {
     notified = true;
     if (j.kind !== "check" || !j.result) { return; }
@@ -835,11 +867,13 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     }
     refreshReportCount();
   }
+  // Show the 'running' pill on the tab bar while a check runs and another tab is open.
   function updateRunPill() {
     var on = job && job.status === "running" && job.kind === "check" && currentTab !== "check";
     $("runpill").classList.toggle("on", !!on);
   }
   var STATUS_TEXT = { running: "Running", complete: "Complete", partial: "Partial", failed: "Failed", cancelled: "Cancelled" };
+  // Draw the run card: phases, timers, engines, claims so far and console.
   function renderRun(j) {
     var d = j.dash;
     placeConsole();
@@ -912,6 +946,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     $("warnbox").classList.toggle("hidden", !d.warnings.length); $("warncount").textContent = d.warnings.length;
     var wl = $("warnings"); wl.innerHTML = ""; d.warnings.forEach(function (w) { wl.appendChild(el("li", "", w)); });
   }
+  // Advance every visible elapsed-time counter once a second.
   function tickTimers() {
     var e = $("clkelapsed");
     if (e.dataset.start) { e.textContent = dur((e.dataset.end ? +e.dataset.end : now()) - (+e.dataset.start)); }
@@ -939,8 +974,11 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   $("q").addEventListener("input", function () { clearTimeout(searchTimer); searchTimer = setTimeout(loadReports, 250); });
   $("fulltext").addEventListener("change", loadReports);
   document.querySelectorAll("[data-filter]").forEach(function (b) { b.addEventListener("click", function () { lib.filter = b.dataset.filter; loadReports(); }); });
+  // Return from a report or the trash to the library list.
   function showLibrary() { $("viewer").classList.add("hidden"); $("trashview").classList.add("hidden"); $("libview").classList.remove("hidden"); loadReports(); }
+  // Update the report count on the Library tab.
   function refreshReportCount() { api("/api/reports").then(function (r) { $("repcount").textContent = r.reports.length || ""; }, function () {}); }
+  // Fetch the report list with tags, pins and locks, then draw it.
   function loadReports() {
     var q = $("q").value.trim(), params = "?q=" + encodeURIComponent(q) + (lib.filter === "pinned" ? "&pinned=1" : "") + (lib.filter === "locked" ? "&locked=1" : "") + ($("fulltext").checked ? "&full=1" : "");
     document.querySelectorAll("[data-filter]").forEach(function (b) { b.classList.toggle("tag", b.dataset.filter === lib.filter); });
@@ -958,6 +996,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       renderList();
     }).catch(function (e) { $("rlist").innerHTML = '<li class="empty bad">' + esc(e.message) + "</li>"; });
   }
+  // Draw the library list with the current search, filter and sort.
   function renderList() {
     var ul = $("rlist"); ul.innerHTML = "";
     if (!lib.rows.length) { ul.innerHTML = '<li class="empty">' + ($("q").value || lib.filter !== "all" ? "No reports match." : "No reports yet. Run a check to create one.") + "</li>"; }
@@ -990,8 +1029,11 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     });
     updateSelbar();
   }
+  // Save a report's tags, pin or lock state.
   function setMeta(name, changes) { return api("/api/report/meta", "POST", Object.assign({ name: name }, changes)).catch(function (e) { toast(e.message); throw e; }); }
+  // Names of the reports ticked in selection mode.
   function selectedNames() { return Object.keys(lib.selected); }
+  // Update the selection bar's count and button states.
   function updateSelbar() {
     $("selbar").classList.toggle("hidden", !lib.selecting);
     var n = selectedNames().length; $("selcount").textContent = n + " selected";
@@ -1007,6 +1049,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     var b = $("zipsel"); b.disabled = true;
     download("/api/reports/zip", { names: selectedNames(), diagnostics: $("zipdiag").checked }).catch(function (e) { toast(e.message); }).then(function () { b.disabled = false; });
   });
+  // Summarise a delete (moved to Trash, locked ones kept) with an Undo action.
   function afterDelete(res) {
     var parts = [];
     if (res.deleted.length) { parts.push(res.deleted.length + " moved to Trash"); }
@@ -1031,6 +1074,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   // trash
   $("trashbtn").addEventListener("click", showTrash);
   $("trashback").addEventListener("click", showLibrary);
+  // Show deleted reports with Restore and Empty Trash.
   function showTrash() {
     $("libview").classList.add("hidden"); $("viewer").classList.add("hidden"); $("trashview").classList.remove("hidden");
     api("/api/trash").then(function (r) {
@@ -1067,6 +1111,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       window.scrollTo(0, 0);
     }).catch(function (e) { toast(e.message); });
   }
+  // Reflect the open report's pin and lock state on the viewer buttons.
   function paintFlags() {
     var m = lib.current.meta;
     $("vpin").classList.toggle("on", m.pinned); $("vpin").title = m.pinned ? "Unpin" : "Pin";
@@ -1074,6 +1119,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     $("vdelete").disabled = m.locked; $("vdelete").title = m.locked ? "Unlock the report to delete it" : "";
     $("vrerun").disabled = !lib.current.header.url;
   }
+  // Build the viewer's section menu (summary sections, then claims).
   function renderSections() {
     var r = lib.current, nav = $("secnav"); nav.innerHTML = "";
     var claims = r.sections.filter(function (s) { return s.kind === "claim"; });
@@ -1097,6 +1143,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     $("reportbody").innerHTML = render(sec.markdown);
     $("secinfo").textContent = sec.title;
   }
+  // Return the section being viewed (or the whole report).
   function currentSection() {
     var r = lib.current;
     if (lib.section === "full") { return { title: "Full report", markdown: r.markdown, text: r.sections.map(function (s) { return s.kind === "claim" ? null : s.text; }).filter(Boolean).join("\n\n") }; }
@@ -1115,6 +1162,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   });
   $("vrerun").addEventListener("click", function () { $("source").value = lib.current.header.url; showTab("check"); $("newcheck").classList.remove("hidden"); toast("Link loaded. Check the options and press Start."); });
   var editTags = [];
+  // Draw the open report's tags with remove buttons.
   function renderTagEditor() {
     var box = $("vtags"), input = $("vtaginput");
     box.querySelectorAll(".chip").forEach(function (c) { c.remove(); });
@@ -1123,6 +1171,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       x.addEventListener("click", function () { editTags.splice(i, 1); renderTagEditor(); }); c.appendChild(x); box.insertBefore(c, input);
     });
   }
+  // Add the comma-separated tags typed in the tag box.
   function addTagsFromInput() {
     var raw = $("vtaginput").value; $("vtaginput").value = "";
     raw.split(/[\s,]+/).forEach(function (t) { t = t.replace(/^#+/, "").toLowerCase().replace(/[^\w-]+/g, "").slice(0, 32); if (t && editTags.indexOf(t) < 0) { editTags.push(t); } });
@@ -1137,6 +1186,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 
   // ---------------------------------------------------------------- system
   function loadSystem() { loadUpdate(); loadHolds(); loadDoctor(); loadSession(); loadOffline(); }
+  // Show server and session details on the System tab.
   function loadSession() {
     api("/api/session").then(function (s) {
       $("sesslink").value = s.url; $("sesslink").type = "password"; $("sessshow").textContent = "Show";
@@ -1159,6 +1209,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     api("/api/session/restart", "POST", {}).then(function () { waitForRestart("Restarting the web interface…"); })
       .catch(function (e) { setMsg($("sessmsg"), e.message, "bad"); });
   });
+  // Show a banner and poll until the restarted server answers, then reload.
   function waitForRestart(text) {
     clearTimeout(pollTimer);
     var b = $("banner"); b.classList.remove("hidden"); b.textContent = text;
@@ -1173,9 +1224,11 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       }, 1500);
     }());
   }
+  // Fetch the update status for the System tab.
   function loadUpdate() {
     api("/api/update").then(renderUpdate).catch(function (e) { setMsg($("updmsg"), e.message, "bad"); });
   }
+  // Draw the update card: last check, new commits and the Install button.
   function renderUpdate(u) {
     var dl = $("updinfo"); dl.innerHTML = "";
     var status = u.behind === null || u.behind === undefined ? "Not checked yet" : (u.behind ? u.behind + " update(s) available" : "Up to date");
@@ -1198,11 +1251,13 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     $("updlog").innerHTML = ""; $("updlogbox").classList.remove("hidden"); setMsg($("updmsg"), "Updating…", "");
     api("/api/update/apply", "POST", {}).then(function () { logNext = 0; poll(); }).catch(function (e) { setMsg($("updmsg"), e.message, "bad"); });
   });
+  // Show progress of a running update.
   function renderUpdateJob(j) {
     $("updlogbox").classList.remove("hidden");
     if (j.status === "running") { setMsg($("updmsg"), "Updating… (" + j.log.length + " new line(s))", ""); $("updapply").disabled = true; }
     else if (j.result) { setMsg($("updmsg"), j.result.message, j.result.exit_code === 0 ? "ok" : "bad"); }
   }
+  // List models and search services on hold, with countdowns and Clear buttons.
   function loadHolds() {
     api("/api/holds").then(function (r) {
       clockSkew = r.now - Date.now() / 1000;
@@ -1220,6 +1275,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     }).catch(function (e) { $("holds").textContent = e.message; });
   }
   $("holdsclear").addEventListener("click", function () { api("/api/holds/clear", "POST", { all: true }).then(function (r) { toast(r.cleared + " hold(s) cleared."); loadHolds(); }); });
+  // Run the health check and list each dependency's state.
   function loadDoctor() {
     $("doctor").innerHTML = '<span class="spin"></span> Checking…';
     api("/api/doctor").then(function (r) {
@@ -1243,6 +1299,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
     stopping: "Stopping…",
     off: "UVT is shut down. " + HOWTO + "; this page reconnects by itself."
   };
+  // Stop the server (standby keeps a Start button) or shut it down completely.
   function stopServer(full) {
     var ask = full ? "Shut down the web interface completely? To start it again: " + HOWTO.charAt(0).toLowerCase() + HOWTO.slice(1) + "."
       : "Stop the web interface? This page keeps a Start button to bring it back.";
@@ -1261,11 +1318,14 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 
   // ---------------------------------------------------------------- offline copy
   var SHELL_CACHE = "uvt-shell-v1";
+  // True when this browser can keep an offline copy of the page.
   function offlineSupported() { return "serviceWorker" in navigator && "caches" in window; }
+  // Register the service worker that keeps the offline copy.
   function registerWorker() {
     if (!offlineSupported()) { return Promise.resolve(null); }
     try { return navigator.serviceWorker.register("/sw.js").catch(function () { return null; }); } catch (e) { return Promise.resolve(null); }
   }
+  // Delete the offline copy and unregister the service worker.
   function clearOffline() {
     if (!offlineSupported()) { return Promise.resolve(); }
     return navigator.serviceWorker.getRegistrations().then(function (regs) {
@@ -1274,6 +1334,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       return Promise.all(keys.filter(function (k) { return k.indexOf("uvt-shell") === 0; }).map(function (k) { return caches.delete(k); }));
     });
   }
+  // Clear and recreate the offline copy from the running server.
   function rebuildOffline() {
     return clearOffline().then(registerWorker).then(function () {
       return fetch("/", { cache: "no-store" });
@@ -1282,6 +1343,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
       return caches.open(SHELL_CACHE).then(function (c) { return c.put("/", r); });
     });
   }
+  // Show whether an offline copy exists and when it was made.
   function loadOffline() {
     var dl = $("offinfo"); dl.innerHTML = "";
     var row = function (k, v) { dl.appendChild(el("dt", "", k)); dl.appendChild(el("dd", "", v)); };
@@ -1312,6 +1374,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
   setConsole(consoleOn);
   // mode: "token" (needs the link), "down" (nothing answers), "standby" (stopped, Start available).
   var fatalMode = "", waitTimer = null, startingUntil = 0;
+  // Show the full-page reconnect screen (bad link, server stopped or standby).
   function showReconnect(message, mode, firstDelay) {
     fatalMode = mode || "token";
     $("fatal").classList.remove("hidden"); $("fatalmsg").textContent = message;

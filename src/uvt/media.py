@@ -193,6 +193,7 @@ def _progress_hook():
     state = {"last": -1}
 
     def hook(status):
+        """yt-dlp progress callback: report download progress in 25% steps."""
         if status.get("status") == "downloading":
             total = status.get("total_bytes") or status.get("total_bytes_estimate") or 0
             if total:

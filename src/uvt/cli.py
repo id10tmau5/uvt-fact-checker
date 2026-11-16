@@ -30,6 +30,7 @@ class UvtArgumentParser(argparse.ArgumentParser):
     """ArgumentParser whose usage errors exit with 1 (argparse's default of 2 means 'partial success' here)."""
 
     def error(self, message):
+        """Print usage and exit with UVT's general error code (1) instead of argparse's 2."""
         self.print_usage(sys.stderr)
         self.exit(EXIT_ERROR, "%s: error: %s\n" % (self.prog, message))
 

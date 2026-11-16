@@ -169,6 +169,7 @@ class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
     """Follow redirects only within the same host, so API keys in headers never leak elsewhere."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Follow a redirect only within the same host, so a key header never leaks elsewhere."""
         if urllib.parse.urlparse(newurl).netloc.lower() != urllib.parse.urlparse(req.full_url).netloc.lower():
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
