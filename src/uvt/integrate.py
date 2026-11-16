@@ -293,6 +293,9 @@ def write_widget_icons(shortcuts):
 
 def install(force=False):
     """Run every integration step for this platform. Return 0 on success."""
+    from . import __version__
+
+    console.banner(__version__)
     console.section("UVT Install")
     from . import updater
 

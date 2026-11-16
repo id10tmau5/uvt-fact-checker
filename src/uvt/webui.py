@@ -799,6 +799,8 @@ def serve(host, port, keystore, open_browser=True):
     save_session({"token": state.token, "host": host, "port": actual_port, "pid": os.getpid(), "launch": launch,
                   "started": int(time.time()), "background": background})
     url = link_for(host, actual_port, state.token)
+    if not background:
+        console.banner(__version__)
     console.section("UVT Web Interface")
     console.plain("[OK]".ljust(console.TAG_WIDTH) + "Open: " + url)      # not logged: the link carries the session token
     if host in ("0.0.0.0", "::"):

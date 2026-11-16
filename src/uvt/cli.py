@@ -114,6 +114,7 @@ def build_parser():
     fix.add_argument("--clear-log", action="store_true", help="Delete UVT's log files (they can contain video titles and links).")
     fix.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmation prompts.")
     fix.add_argument("--debug", action="store_true", help="Show tracebacks and extra detail.")
+    fix.add_argument("--no-color", action="store_true", help="Plain output without colour (also: NO_COLOR=1). UVT_NO_BANNER=1 hides the banner.")
     fix.add_argument("--import-check", action="store_true", help=argparse.SUPPRESS)   # used internally by the dependency check
     return parser
 
@@ -300,6 +301,7 @@ def save_search_url(url):
 def clear_logs():
     """Delete uvt.log, its rotated copy and the web interface log. Returns an exit code."""
     removed = 0
+    console.detach_log()               # otherwise the message below would start a new log file
     for path in (env.log_file(), env.log_file() + ".1", os.path.join(env.config_dir(), "web.log")):
         try:
             os.remove(path)
@@ -604,6 +606,7 @@ def start_gui(args):
 
 def interactive_menu(args, settings):
     """Show the main menu until the user picks an action that ends the program."""
+    console.banner(__version__)
     while True:
         console.plain("\n" + "=" * 42)
         console.plain("  %s  -  v%s" % (APP_NAME, __version__))
@@ -710,6 +713,8 @@ def dispatch(args):
 def main(argv=None):
     """Program entry point: parse, dispatch, and translate failures to exit codes."""
     args = build_parser().parse_args(argv)
+    if args.no_color:
+        console.set_color(False)
     start_logging(args.debug)
     if not check_python():
         return EXIT_ERROR
