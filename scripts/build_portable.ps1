@@ -171,6 +171,7 @@ function Invoke-Main {
         Write-Launchers -Folder $stage -Version $version
         Write-Status 'STEP' 'Checking the result'
         $env:UVT_HOME = Join-Path $stage 'data'
+        $env:PATH = (Join-Path $stage 'ffmpeg') + ';' + $env:PATH        # as UVT.cmd does
         Invoke-Checked -Exe (Join-Path $stage 'python\python.exe') -Arguments @((Join-Path $stage 'app\uvt.pyz'), '--doctor')
         Remove-Item Env:\UVT_HOME
         Get-ChildItem -LiteralPath (Join-Path $stage 'data') -Force | Remove-Item -Recurse -Force     # ship an empty data folder
