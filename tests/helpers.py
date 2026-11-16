@@ -26,6 +26,30 @@ if SRC not in sys.path:
 
 from uvt import console, settings as settings_mod  # noqa: E402
 from uvt.providers import base as provider_base  # noqa: E402
+from uvt import websearch  # noqa: E402
+
+_real_fetch_page_text = websearch.fetch_page_text
+
+
+def _offline_fetch_page_text(url, *args, **kwargs):
+    """Keep the tests off the internet: pages on named hosts read as empty.
+
+    Mock search results link to real sites (factcheck.org and so on); without
+    this, research would download them during tests. Local addresses and IP
+    literals still go to the real function, so its own safety checks are tested.
+    """
+    import ipaddress
+    import urllib.parse
+    host = (urllib.parse.urlsplit(url).hostname or "").strip("[]")
+    try:
+        ipaddress.ip_address(host)
+        literal = True
+    except ValueError:
+        literal = host == "localhost"
+    return _real_fetch_page_text(url, *args, **kwargs) if literal or not host else ""
+
+
+websearch.fetch_page_text = _offline_fetch_page_text
 
 TRANSCRIPT = ("Guess who the first CEO of Moderna was? Anthony Fauci. "
               "Robert Maxwell was the founder of Pergamon Press. Crazy world.")

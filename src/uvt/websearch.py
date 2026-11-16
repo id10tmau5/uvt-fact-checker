@@ -231,18 +231,21 @@ class _TextExtractor(HTMLParser):
         self.parts = []
 
     def handle_starttag(self, tag, attrs):
+        """Enter skipped elements (scripts, styles) and break lines at block tags."""
         if tag in self._SKIP:
             self._depth += 1
         elif tag in self._BLOCK:
             self.parts.append("\n")
 
     def handle_endtag(self, tag):
+        """Leave skipped elements and break lines at block tags."""
         if tag in self._SKIP and self._depth:
             self._depth -= 1
         elif tag in self._BLOCK:
             self.parts.append("\n")
 
     def handle_data(self, data):
+        """Keep text that is not inside a skipped element."""
         if not self._depth:
             self.parts.append(data)
 
@@ -287,6 +290,7 @@ class _PublicOnlyRedirects(urllib.request.HTTPRedirectHandler):
     """Refuse redirects that lead from a public page to an internal address."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        """Refuse redirects to non-HTTP URLs or private addresses (SSRF guard)."""
         if not net.is_http_url(newurl) or not is_public_host(newurl):
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)

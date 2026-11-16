@@ -172,18 +172,21 @@ class Dashboard:
         }
 
     def _phase(self, name):
+        """Return the phase entry with this id, or None."""
         for item in self.data["phases"]:
             if item["id"] == name:
                 return item
         return None
 
     def __call__(self, kind, data):
+        """Route one progress event to its _on_<kind> handler, thread-safely."""
         with self.lock:
             handler = getattr(self, "_on_" + kind, None)
             if handler:
                 handler(data)
 
     def _on_phase(self, data):
+        """Record a phase starting, finishing or failing, with timings."""
         item = self._phase(data["name"])
         if item is None:
             return
@@ -208,6 +211,7 @@ class Dashboard:
             item["detail"] = data["detail"]
 
     def _on_stat(self, data):
+        """Store run statistics (title, counts) shown on the dashboard."""
         for key, value in data["values"].items():
             if key == "title":
                 self.data["title"] = value
@@ -215,6 +219,7 @@ class Dashboard:
                 self.data["stats"][key] = value
 
     def _on_engine(self, data):
+        """Count which models and search engines were used."""
         engines = self.data["engines"]
         role, value = data["role"], data["value"]
         if role == "model":
@@ -231,6 +236,7 @@ class Dashboard:
             engines[role] = value
 
     def _on_timer(self, data):
+        """Start or stop a countdown shown while waiting on a slow request."""
         timers = [t for t in self.data["timers"] if t["id"] != data["id"]]
         if data["action"] == "start":
             timers.append({"id": data["id"], "label": data["label"], "started": data["time"],
@@ -238,6 +244,7 @@ class Dashboard:
         self.data["timers"] = timers[-4:]
 
     def _on_claim(self, data):
+        """Add or update one checked claim and recount the verdict totals."""
         entry = {key: data[key] for key in ("id", "claim", "verdict", "confidence", "sources", "timestamp", "failed")}
         self.data["claims"] = [c for c in self.data["claims"] if c["id"] != entry["id"]] + [entry]
         verdicts = {}
@@ -247,6 +254,7 @@ class Dashboard:
         self.data["stats"]["claims_researched"] = len(self.data["claims"])
 
     def _on_cancel(self, data):
+        """Remember that the user asked to cancel this run."""
         self.data["cancel_requested"] = True
 
     def warning(self, message):

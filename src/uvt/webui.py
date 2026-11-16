@@ -640,16 +640,19 @@ class _TrackingServer(ThreadingHTTPServer):
     """
 
     def server_activate(self):
+        """Start listening and begin tracking open connections."""
         self._open = set()
         self._open_lock = threading.Lock()
         super().server_activate()
 
     def process_request(self, request, client_address):
+        """Remember each new connection so stopping can close it."""
         with self._open_lock:
             self._open.add(request)
         super().process_request(request, client_address)
 
     def shutdown_request(self, request):
+        """Forget a connection once it is closed."""
         with self._open_lock:
             self._open.discard(request)
         super().shutdown_request(request)

@@ -58,9 +58,11 @@ class MockSemLock:
         pass
 
     def _get_value(self):
+        """Report a fixed value: Android forbids the real semaphore query."""
         return 1
 
     def _is_mine(self):
+        """Claim ownership so release() never raises on Android."""
         return True
 
 
@@ -109,6 +111,7 @@ def _install_numba_shim():
             """Decorator that returns the function untouched."""
 
             def decorator(func):
+                """Return the function unchanged (a no-op stand-in decorator)."""
                 return func
 
             if len(args) == 1 and callable(args[0]):

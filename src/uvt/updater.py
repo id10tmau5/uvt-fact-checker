@@ -34,10 +34,12 @@ class UpdateError(Exception):
 
 
 def _path(name):
+    """Return the path of an updater state file in the config folder."""
     return os.path.join(env.config_dir(), name)
 
 
 def _read(name):
+    """Read an updater state file; a missing or damaged file reads as empty."""
     try:
         with open(_path(name), encoding="utf-8") as handle:
             data = json.load(handle)
@@ -47,6 +49,7 @@ def _read(name):
 
 
 def _write(name, data):
+    """Write an updater state file atomically (temp file, then rename)."""
     os.makedirs(env.config_dir(), exist_ok=True)
     temp = _path(name) + ".tmp"
     with open(temp, "w", encoding="utf-8") as handle:

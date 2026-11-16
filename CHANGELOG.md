@@ -13,12 +13,31 @@
 All notable changes to UVT Fact Checker are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow semantic versioning.
 
-## [2.0.0] - 2026-11-13
+## [2.0.0] - 2026-11-16
 
 A ground-up rebuild as a modular package. The Termux multiprocessing and Numba workarounds and the Gemini
 retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 
 ### Added
+- **Licence:** Apache-2.0 (`LICENSE`, `NOTICE`), with `THIRD-PARTY-NOTICES.md` covering bundled software and how to
+  credit UVT.
+- **Run without installing:** Docker image and `compose.yaml`, GitHub Codespaces (`.devcontainer`), a Google Colab
+  notebook and a portable Windows ZIP (`scripts/build_portable.ps1`). `UVT_HOME` keeps everything in one folder;
+  `UVT_ALLOWED_HOSTS` lets the web interface answer on a forwarded host name.
+- **Custom providers and engines:** `--add-provider` (presets: OpenRouter, Groq, Mistral, Together, LM Studio,
+  Ollama, or any OpenAI-compatible URL), `--remove-provider`, `--list-providers`, per-run `--model`, `--base-url` and
+  `--search-url`, `--add-search` for a SearXNG instance; the same in the web interface (Settings -> Custom AI providers).
+- **Get a key links** for every provider and research service, in the Keys tab and the key manager.
+- **Uninstall:** `uvt --uninstall` (`--dry-run` to preview), `install.sh --uninstall`, `install.ps1 -Uninstall`.
+- **Brand:** logo, favicons, widget icons, banners and social preview (`assets/brand/`, `scripts/build_brand.py`),
+  a colour palette that passes WCAG AA, and a colour terminal banner that fits any width (`NO_COLOR`,
+  `--no-color`, `UVT_NO_BANNER`).
+- `uvt --clear-log`. Reports end with a note that AI can be wrong and the transcript is machine-made.
+- **Accessibility:** skip link, keyboard-operable tabs with ARIA roles, visible focus rings, live regions for
+  messages, labelled inputs and reduced-motion support.
+- `PRIVACY.md`, `SECURITY.md`, `CONTRIBUTING.md`, issue forms and a pull-request template; CI on Linux and Windows,
+  CodeQL and OSV-Scanner; a release workflow that publishes `uvt.pyz`, the portable ZIP and the Docker image.
+- Minimum versions for yt-dlp, Whisper and cryptography (`requirements.txt`).
 - `scripts/Test-Windows.ps1`: unattended Windows acceptance test (questions first, then dry run, install, `uvt`
   command, background web interface, one real check and a second install; PASS/FAIL summary on the Desktop). Reopens
   itself as a normal user when started elevated; asks for the repository folder, clone URL (SSH by default) and
@@ -179,9 +198,13 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 - Page fetching refuses every non-public address, including carrier-grade NAT/tailnet ranges; API keys are not sent
   across redirects to another host; shared text is passed after `--` so it can never be read as an option.
 - `--purge` removes only `UVT_*.md` reports and `--reset` only UVT's own config files.
+- Web uploads cannot overwrite each other (same name in the same second) and are refused when the device lacks
+  space; custom providers must use HTTPS unless they are local or on a private network; the uninstaller deletes a
+  folder only when it looks like a UVT install.
 
 ### Removed
 
+- The v1 sample reports (replaced by one neutral v2 sample) and the original v2 handoff specification.
 - The `uvt` alias written to `~/.bashrc` (replaced by a launcher on the PATH).
 - Automatic `sudo apt-get` during bootstrap.
 

@@ -89,6 +89,7 @@ def _write_json(path, data):
 
 
 def _meta_path():
+    """Return the path of the library's metadata file (tags, locks, titles)."""
     return os.path.join(folder(), META_FILE)
 
 
@@ -100,6 +101,7 @@ def load_meta():
 
 
 def _save_meta(reports):
+    """Write the metadata for all reports in one atomic step."""
     _write_json(_meta_path(), {"version": 1, "reports": reports})
 
 
@@ -301,6 +303,7 @@ def read_report(name):
 
 # -- trash -------------------------------------------------------------------------
 def _trash_dir():
+    """Return the folder that holds deleted reports until they are emptied."""
     return os.path.join(folder(), TRASH_DIR)
 
 
@@ -311,6 +314,7 @@ def load_trash():
 
 
 def _save_trash(items):
+    """Write the trash index (where each deleted report came from)."""
     _write_json(os.path.join(_trash_dir(), TRASH_INDEX), {"items": items})
 
 
