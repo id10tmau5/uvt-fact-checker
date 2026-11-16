@@ -20,7 +20,7 @@
 # ==============================================================================
 param(
     [string]$RepoDir = '',          # empty: ask (an existing clone is offered first)
-    [string]$Branch = 'release/v2.0.0',
+    [string]$Branch = 'main',
     [string]$RepoUrl = '',          # empty: ask (SSH by default)
     [string]$InstallTo = '',        # empty: ask (default %LOCALAPPDATA%\UVT or UVT_INSTALL_DIR)
     [int]$Port = 8787,
@@ -35,9 +35,19 @@ $ScriptPath = $MyInvocation.MyCommand.Path
 # Only the options given on the command line are passed on when the script reopens itself.
 $BoundOptions = @{}
 foreach ($name in $PSBoundParameters.Keys) { $BoundOptions[$name] = $PSBoundParameters[$name] }
-$SshUrl = 'git@github.com:id10tmau5/uvt-fact-checker.git'
-$HttpsUrl = 'https://github.com/id10tmau5/uvt-fact-checker.git'
 $RepoName = 'uvt-fact-checker'
+$HttpsUrl = 'https://github.com/id10tmau5/uvt-fact-checker.git'     # the project's public repository
+# Run from inside a clone (scripts\Test-Windows.ps1)? Then that clone and its origin (a fork, for example) are the defaults.
+$OwnClone = ''
+if ($ScriptPath) {
+    $parent = Split-Path -Parent (Split-Path -Parent $ScriptPath)
+    if ($parent -and (Test-Path -LiteralPath (Join-Path $parent '.git'))) { $OwnClone = $parent }
+}
+if ($OwnClone -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $origin = (& git -C $OwnClone remote get-url origin 2>$null)
+    if ($origin -match 'github\.com[:/](.+?)(\.git)?$') { $HttpsUrl = 'https://github.com/{0}.git' -f $Matches[1] }
+}
+$SshUrl = $HttpsUrl -replace '^https://github\.com/', 'git@github.com:'
 $MinFreeGB = 4                                 # PyTorch, Whisper and the Python environment need about 2-3 GB
 $ConfigDir = Join-Path $env:APPDATA 'UVT'
 $IncludeUpdateCheck = $true
@@ -310,24 +320,21 @@ function Get-FreeGB {
     catch { return -1 }
 }
 
-# Choose the repository folder: an option, an existing clone, or a typed folder.
+# Choose the repository folder: an option, the clone this script runs from, a clone in a usual
+# place (Visual Studio's source\repos or the profile folder), or a typed folder.
 function Select-RepoDir {
     if ($RepoDir) { $script:RepoDir = $RepoDir.TrimEnd('\'); return }
     $candidates = @(
-        (Join-Path $env:USERPROFILE ('Git\repos\' + $RepoName)),
         (Join-Path $env:USERPROFILE ('source\repos\' + $RepoName)),
         (Join-Path $env:USERPROFILE $RepoName)
     )
-    $default = ''
-    foreach ($candidate in $candidates) {
-        if (Test-Path -LiteralPath (Join-Path $candidate '.git')) { $default = $candidate; break }
-    }
+    $default = $OwnClone
     if (-not $default) {
-        $default = $candidates[2]
-        foreach ($parent in @((Join-Path $env:USERPROFILE 'Git\repos'), (Join-Path $env:USERPROFILE 'source\repos'))) {
-            if (Test-Path -LiteralPath $parent) { $default = Join-Path $parent $RepoName; break }
+        foreach ($candidate in $candidates) {
+            if (Test-Path -LiteralPath (Join-Path $candidate '.git')) { $default = $candidate; break }
         }
     }
+    if (-not $default) { $default = $candidates[1] }
     $answer = Read-Host ("Repository folder (an existing clone is updated, otherwise it is cloned there) [{0}]" -f $default)
     if ([string]::IsNullOrWhiteSpace($answer)) { $answer = $default }
     $script:RepoDir = $answer.Trim().Trim('"').TrimEnd('\')
@@ -373,7 +380,8 @@ function Invoke-Git {
 function Write-GitHint {
     param([string]$Url)
     if ($Url -match '^(git@|ssh://)') {
-        Write-Host '  SSH checklist: the SSH agent (e.g. a password manager) is running and unlocked; git uses Windows OpenSSH'
+        Write-Host '  SSH checklist: your SSH agent (OpenSSH, Bitwarden, 1Password, KeePassXC...) is running and unlocked;'
+        Write-Host '  for agents other than the built-in OpenSSH agent, git must use Windows OpenSSH'
         Write-Host '  so it can reach that agent:  git config --global core.sshCommand C:/Windows/System32/OpenSSH/ssh.exe'
         Write-Host '  Test it with:  ssh -T git@github.com'
     }
