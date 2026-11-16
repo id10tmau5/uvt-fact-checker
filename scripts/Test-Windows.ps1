@@ -8,8 +8,9 @@
 #                     the uvt command, the background web interface, one real
 #                     fact-check and a second install, and writes a PASS/FAIL
 #                     summary plus a full log to a folder on the Desktop.
-#  Requirements     : Windows 10/11, Windows PowerShell 5.1+, a normal (not
-#                     Administrator) PowerShell window, internet access
+#  Requirements     : Windows 10/11, Windows PowerShell 5.1+, internet access.
+#                     Started from an Administrator window, it reopens itself
+#                     in a normal-user window (the test must not run elevated).
 #  Associated Files : install.ps1, %LOCALAPPDATA%\UVT\ (install),
 #                     %APPDATA%\UVT\ (settings, web_session.json),
 #                     %USERPROFILE%\UVT_transcripts\ (the test report),
@@ -20,12 +21,14 @@ param(
     [string]$Branch = 'release/v2.0.0',
     [string]$RepoUrl = 'https://github.com/id10tmau5/uvt-fact-checker.git',
     [int]$Port = 8787,
+    [switch]$Relaunched,
     [switch]$Help
 )
 
 # Native tools write progress to stderr; under 'Stop' Windows PowerShell 5.1 would abort on it.
 $ErrorActionPreference = 'Continue'
 $ScriptVersion = '2.0.0'
+$ScriptPath = $MyInvocation.MyCommand.Path
 $InstallDir = Join-Path $env:LOCALAPPDATA 'UVT'
 if ($env:UVT_INSTALL_DIR) { $InstallDir = $env:UVT_INSTALL_DIR }
 $ConfigDir = Join-Path $env:APPDATA 'UVT'
@@ -49,13 +52,14 @@ function Show-Usage {
     Write-Host @"
 Test-Windows.ps1 $ScriptVersion - unattended Windows test for UVT.
 
-Run it in a normal (not Administrator) PowerShell window:
+Run it from any PowerShell window (an Administrator window reopens it as a normal user):
     powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\uvt-fact-checker\scripts\Test-Windows.ps1"
 
 Every question is asked at the start; after that it runs on its own (about 20-45 minutes,
 mostly the PyTorch download) and writes Desktop\UVT-Windows-Test-<time>\summary.txt and log.txt.
 
 Options: -RepoDir <folder>  -Branch <name>  -RepoUrl <url>  -Port <number>  -Help
+(-Relaunched is set internally on the normal-user copy.)
 "@
 }
 
@@ -112,6 +116,36 @@ function Test-Elevated {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Reopen this script in a normal-user window. Explorer runs as the signed-in user without
+# elevation, so a .cmd it opens is not elevated either. Returns $true when the window was asked for.
+function Start-AsNormalUser {
+    $launcher = Join-Path $env:TEMP ('UVT-Windows-Test-{0}.cmd' -f (Get-Date -Format 'yyyyMMddHHmmss'))
+    $powershell = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    # cmd.exe expands %; double it so paths are passed through unchanged.
+    $quote = { param([string]$Text) '"' + $Text.Replace('%', '%%') + '"' }
+    $command = '{0} -NoProfile -ExecutionPolicy Bypass -File {1} -Relaunched -RepoDir {2} -Branch {3} -RepoUrl {4} -Port {5}' -f `
+        (& $quote $powershell), (& $quote $ScriptPath), (& $quote $RepoDir.TrimEnd('\')), (& $quote $Branch), (& $quote $RepoUrl), $Port
+    $lines = @(
+        '@echo off',
+        'title UVT Windows test (normal user)',
+        $command,
+        'echo.',
+        'pause',
+        '(goto) 2>nul & del "%~f0"'
+    )
+    try { Set-Content -LiteralPath $launcher -Value $lines -Encoding Default -ErrorAction Stop }
+    catch { Write-Status 'ERROR' ("Could not write {0}: {1}" -f $launcher, $_.Exception.Message); return $false }
+    try { Start-Process -FilePath (Join-Path $env:WINDIR 'explorer.exe') -ArgumentList ('"{0}"' -f $launcher) -ErrorAction Stop }
+    catch { Write-Status 'ERROR' ("Could not open a normal-user window: {0}" -f $_.Exception.Message); return $false }
+    return $true
+}
+
+# Print how to open a normal (not Administrator) PowerShell window by hand.
+function Write-ManualHint {
+    Write-Host '  Open a normal PowerShell window with the line below, then run this script there:'
+    Write-Host ('    explorer.exe "{0}\System32\WindowsPowerShell\v1.0\powershell.exe"' -f $env:WINDIR)
 }
 
 # Return a Python 3.9+ launcher description, or $null.
@@ -204,12 +238,7 @@ function ConvertFrom-Secure {
 
 # Check tools, offer winget installs, and get the code. Returns $false when the test cannot run.
 function Invoke-Preflight {
-    if (Test-Elevated) {
-        Write-Status 'ERROR' 'This window runs as Administrator. Open a normal one with:'
-        Write-Host ('    explorer.exe "{0}\System32\WindowsPowerShell\v1.0\powershell.exe"' -f $env:WINDIR)
-        return $false
-    }
-    Write-Status 'OK' 'Running as a normal user.'
+    Write-Status 'OK' ("Running as {0}, not elevated." -f [Security.Principal.WindowsIdentity]::GetCurrent().Name)
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         if (-not (Confirm-Choice 'git is missing. Install it with winget now?')) { return $false }
         if (-not (Install-WithWinget -Id 'Git.Git' -Name 'git')) { return $false }
@@ -429,6 +458,20 @@ function Write-Summary {
 
 function Invoke-Main {
     if ($Help) { Show-Usage; return 0 }
+    # The test must see what a normal user sees (PATH, file ownership, no elevation), so it never runs elevated.
+    if (Test-Elevated) {
+        if ($Relaunched) {
+            Write-Status 'ERROR' 'The reopened window is still elevated (User Account Control may be turned off), so a normal-user test is not possible here.'
+            Write-ManualHint
+            return 1
+        }
+        Write-Status 'INFO' 'This window runs as Administrator; reopening the test in a normal-user window...'
+        if (-not (Start-AsNormalUser)) { Write-ManualHint; return 1 }
+        Write-Status 'OK' 'A new window titled "UVT Windows test (normal user)" should open; continue there. This window can be closed.'
+        Write-Host '  If no window appears within 10 seconds:'
+        Write-ManualHint
+        return 0
+    }
     $started = Get-Date
     $folder = Join-Path ([Environment]::GetFolderPath('Desktop')) ('UVT-Windows-Test-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
