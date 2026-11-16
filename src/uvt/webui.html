@@ -255,7 +255,6 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
         <button class="btn" id="consoletoggle0">Show console</button>
       </div>
       <div id="checkmsg" class="msg"></div>
-      <div id="consolehome0"></div>
     </div>
 
     <div id="run" class="hidden">
@@ -279,7 +278,7 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
           <button class="btn hidden" id="newrun">New check</button>
         </div>
         <div id="timers"></div>
-        <div id="consolehome1"><div id="consolebox" class="hidden"><div class="console" id="console" aria-live="polite"></div></div></div>
+        <div id="consolebox" class="hidden"><div class="console" id="console" aria-live="polite"></div></div>
       </div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start">
         <div class="card"><h2>Phases</h2><ul class="phases" id="phases"></ul></div>
@@ -690,14 +689,23 @@ table.simple th{color:var(--muted);font-size:12px;text-transform:uppercase;lette
 
   // ---------------------------------------------------------------- job polling & dashboard
   var logNext = 0, jobId = 0, pollTimer = null, job = null, notified = true, consoleOn = store.get("console", false);
-  // The console lives in the run card while there is a check to show, otherwise under the Check form
-  // (one Show console button at a time).
+  // The run card shows a check's dashboard; with no check it still opens (idle) to show the console.
+  // Exactly one Show console button is visible: the form's while idle, the card's during a check.
   function placeConsole() {
     var hasRun = !!(job && job.dash);
-    var home = $(hasRun ? "consolehome1" : "consolehome0");
-    if ($("consolebox").parentNode !== home) { home.appendChild($("consolebox")); }
+    $("run").classList.toggle("hidden", !hasRun && !consoleOn);
     $("consoletoggle0").classList.toggle("hidden", hasRun);
-    $("run").classList.toggle("hidden", !hasRun);
+    $("consoletoggle").classList.toggle("hidden", !hasRun);
+    if (!hasRun) { showIdleRun(); }
+  }
+  function showIdleRun() {
+    var s = $("runstatus"); s.className = "status"; s.textContent = "Idle";
+    $("runmsg").textContent = "";
+    $("runtitle").textContent = "No check running";
+    $("runsource").textContent = "Start a check above; its progress and log appear here.";
+    $("clkstart").textContent = "–"; $("clkend").textContent = "–";
+    $("clkelapsed").dataset.start = ""; $("clkelapsed").dataset.end = ""; $("clkelapsed").textContent = "0:00";
+    ["cancel", "openreport", "newrun"].forEach(function (id) { $(id).classList.add("hidden"); });
   }
   function setConsole(on) {
     consoleOn = on; store.set("console", on);

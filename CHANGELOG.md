@@ -100,10 +100,12 @@ retry/fallback behaviour were carried over unchanged in behaviour from v1.15.7.
 ### Fixed
 - Windows: `uvt --gui --background` reported "did not start" although the server was running (a venv's `python.exe`
   is a launcher, so the server's pid never matched). Detached starts are now matched by a launch id.
+- Windows: the background web interface opened a blank console window, and closing it stopped the server. Detached
+  starts now use `CREATE_NO_WINDOW` (a hidden console shared with every child) instead of `DETACHED_PROCESS`.
 - The web interface's Stop now leaves the Start button on every platform and for terminal-started servers too: the
   standby listener runs as its own detached process instead of replacing the server in place.
-- Web interface: **Show console** with no check running opened an empty run card with a second console button and
-  did not close again; the console now opens under the Check form and toggles. The "not running" texts name the
+- Web interface: **Show console** with no check running opened the run card with a second console button and did
+  not close it again; the card now opens as *Idle* with one button and closes again. The "not running" texts name the
   widget and notification only on Android (elsewhere `uvt --gui`). Shut down completely is always shown, and a
   stopping server no longer produces "Failed to fetch" messages.
 

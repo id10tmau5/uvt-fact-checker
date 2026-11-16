@@ -270,15 +270,19 @@ class BrowserTests(helpers.IsolatedCase):
         self.assertEqual([e for e in self.errors if "ERR_CONNECTION_REFUSED" not in e and "503" not in e
                           and "Failed to fetch" not in e and "ERR_FAILED" not in e], [])
 
-    def test_console_button_opens_and_closes_without_a_check(self):
+    def test_console_card_opens_and_closes_without_a_check(self):
         self.open()
         self.wait_ready()
         self.page.click("#consoletoggle0")
         self.page.locator("#consolebox").wait_for(state="visible")
-        self.assertFalse(self.page.locator("#run").is_visible())                 # no empty run card, no second button
+        self.assertTrue(self.page.locator("#run").is_visible())                  # the card view, shown idle
+        self.assertEqual(self.page.inner_text("#runstatus").strip().lower(), "idle")
+        self.assertFalse(self.page.locator("#consoletoggle").is_visible())       # one Show console button only
+        self.assertFalse(self.page.locator("#cancel").is_visible())
         self.assertEqual(self.page.inner_text("#consoletoggle0"), "Hide console")
+        self.shot("11-idle-console")
         self.page.click("#consoletoggle0")
-        self.page.locator("#consolebox").wait_for(state="hidden")
+        self.page.locator("#run").wait_for(state="hidden")                       # closes the card again
         self.assertEqual(self.page.inner_text("#consoletoggle0"), "Show console")
         self.assertEqual(self.errors, [])
 
