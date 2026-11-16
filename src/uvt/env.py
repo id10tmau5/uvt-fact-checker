@@ -65,8 +65,14 @@ def log_file():
 
 
 def whisper_cache_dir():
-    """Return the directory where Whisper stores downloaded models."""
-    return os.path.join(home_dir(), ".cache", "whisper")
+    """Return the directory where Whisper stores downloaded models.
+
+    Matches Whisper's own default (XDG_CACHE_HOME or ~/.cache), except that UVT_HOME (tests, the
+    portable Windows build) keeps the models inside UVT's own folder.
+    """
+    if os.environ.get("UVT_HOME"):
+        return os.path.join(home_dir(), ".cache", "whisper")
+    return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(home_dir(), ".cache"), "whisper")
 
 
 def shortcuts_dir():

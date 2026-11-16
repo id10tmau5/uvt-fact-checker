@@ -1,0 +1,109 @@
+# ==============================================================================
+#  Script Name      : release.yml
+#  Author           : Rocky Cooper (id10tmau5)
+#  Version          : 2.0.0
+#  Description      : Release builds. When a version tag (v*) is pushed, this
+#                     publishes a GitHub release with uvt.pyz, the installers
+#                     and the portable Windows ZIP, and pushes the Docker image
+#                     to the GitHub Container Registry (ghcr.io). Can also be
+#                     run by hand from the Actions tab (builds only; the
+#                     release upload and image push need a tag).
+#  Requirements     : GitHub Actions; uses only GITHUB_TOKEN (no extra secrets)
+#  Associated Files : scripts/build.py, scripts/build_portable.ps1, Dockerfile,
+#                     install.sh, install.ps1
+# ==============================================================================
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: uvt.pyz + release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                     # create the release and upload files
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Test and build
+        run: |
+          python -W ignore -m unittest discover -s tests -b
+          python scripts/build.py check
+          python scripts/build.py build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uvt-app
+          path: |
+            dist/uvt.pyz
+            install.sh
+            install.ps1
+      - name: Create the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "UVT Fact Checker ${TAG#v}" --notes "See CHANGELOG.md for what changed." --verify-tag
+          gh release upload "$TAG" dist/uvt.pyz install.sh install.ps1 --clobber
+
+  portable:
+    name: Windows portable ZIP
+    needs: app                            # the release must exist before uploading to it
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build_portable.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: uvt-portable
+          path: dist/UVT-Portable-*-win64.zip
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $zip = Get-ChildItem dist -Filter 'UVT-Portable-*-win64.zip' | Select-Object -First 1
+          gh release upload $env:TAG $zip.FullName --clobber
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write                     # push to ghcr.io
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build
+        run: docker build -t uvt:build .
+      - name: Smoke test
+        run: docker run --rm uvt:build --version
+      - name: Push to ghcr.io
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for t in "${TAG#v}" latest; do
+            docker tag uvt:build "$image:$t"
+            docker push "$image:$t"
+          done

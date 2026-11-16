@@ -35,7 +35,7 @@ def transcribe(audio_path, model_size="base", language="", threads=0):
         elif threads and threads > 0:
             torch.set_num_threads(int(threads))
         use_gpu = bool(torch.cuda.is_available()) and not env.IS_TERMUX
-        model = whisper.load_model(model_size, device="cuda" if use_gpu else "cpu")
+        model = whisper.load_model(model_size, device="cuda" if use_gpu else "cpu", download_root=env.whisper_cache_dir())
     except Exception as exc:
         raise TranscriptionError(
             "The Whisper model '%s' could not be loaded (%s). If the download was interrupted, "

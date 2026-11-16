@@ -150,7 +150,7 @@ function Install-Dependencies {
             Invoke-Step -Exe $Python -Arguments @('-m', 'venv', $venv)
         }
         Invoke-Step -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', 'pip')
-        Invoke-Step -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', 'yt-dlp', 'openai-whisper', 'cryptography')
+        Invoke-Step -Exe $venvPython -Arguments @('-m', 'pip', 'install', '--upgrade', 'yt-dlp>=2025.10.22', 'openai-whisper>=20240930', 'cryptography>=42.0')
     }
     if (Test-Path -LiteralPath $venvPython) { return $venvPython }
     return $Python

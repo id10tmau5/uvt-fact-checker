@@ -163,9 +163,9 @@ install_termux_deps() {
     fi
     say "INFO" "Python packages: yt-dlp (upgraded), more-itertools, tiktoken, tqdm, regex, openai-whisper"
     run "$PYTHON" -m pip install setuptools-rust
-    run "$PYTHON" -m pip install --upgrade yt-dlp
+    run "$PYTHON" -m pip install --upgrade "yt-dlp>=2025.10.22"
     run "$PYTHON" -m pip install more-itertools tiktoken tqdm regex
-    run "$PYTHON" -m pip install --no-deps openai-whisper
+    run "$PYTHON" -m pip install --no-deps "openai-whisper>=20240930"
 }
 
 # Return 0 when the virtual environment exists and its pip works.
@@ -190,7 +190,7 @@ install_linux_deps() {
         fi
     fi
     run "$venv/bin/python" -m pip install --upgrade pip
-    run "$venv/bin/python" -m pip install --upgrade yt-dlp openai-whisper cryptography
+    run "$venv/bin/python" -m pip install --upgrade "yt-dlp>=2025.10.22" "openai-whisper>=20240930" "cryptography>=42.0"
 }
 
 # Install dependencies for the detected platform and choose the runtime Python.

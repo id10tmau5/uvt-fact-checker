@@ -1,0 +1,30 @@
+// ==============================================================================
+//  Script Name      : devcontainer.json
+//  Author           : Rocky Cooper (id10tmau5)
+//  Version          : 2.0.0
+//  Description      : GitHub Codespaces / VS Code dev container: installs ffmpeg
+//                     and UVT's packages, builds the app, and starts the web
+//                     interface on port 8787 (forwarded privately: only you can
+//                     open it). The terminal prints the full link.
+//  Requirements     : GitHub Codespaces, or VS Code with the Dev Containers
+//                     extension and Docker
+//  Associated Files : requirements.txt, scripts/build.py, README.md
+// ==============================================================================
+{
+  "name": "UVT Fact Checker",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "containerEnv": {
+    "UVT_HOME": "/workspaces/.uvt-data",
+    "UVT_NO_BANNER": "1"
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg && pip install --index-url https://download.pytorch.org/whl/cpu torch && pip install -r requirements.txt && python scripts/build.py build && python dist/uvt.pyz --install",
+  "postAttachCommand": "uvt --gui --background --no-browser",
+  "forwardPorts": [8787],
+  "portsAttributes": {
+    "8787": { "label": "UVT web interface", "onAutoForward": "notify" }
+  },
+  "customizations": {
+    "codespaces": { "openFiles": ["README.md"] },
+    "vscode": { "extensions": ["ms-python.python"] }
+  }
+}

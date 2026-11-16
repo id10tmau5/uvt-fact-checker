@@ -157,7 +157,7 @@ class PipelineTests(MockedCase):
     def test_transcription_failure_exit_code(self):
         import whisper
 
-        def broken(size, device="cpu"):
+        def broken(size, device="cpu", download_root=None):
             raise RuntimeError("checksum mismatch")
 
         whisper.load_model = broken
@@ -415,6 +415,17 @@ class WebUiTests(MockedCase):
         self.assertTrue(webui.host_allowed("192.168.1.20:8787", "0.0.0.0"))
         self.assertTrue(webui.host_allowed("[::1]:8787", "127.0.0.1"))
         self.assertFalse(webui.host_allowed("attacker.example", "0.0.0.0"))
+        # Proxies (Codespaces, Colab, a reverse proxy) are allowed only when listed, never by default.
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {"UVT_ALLOWED_HOSTS": "*.app.github.dev, uvt.example.org"}):
+            self.assertTrue(webui.host_allowed("me-8787.app.github.dev", "127.0.0.1"))
+            self.assertTrue(webui.host_allowed("uvt.example.org:443", "127.0.0.1"))
+            self.assertFalse(webui.host_allowed("app.github.dev.attacker.example", "127.0.0.1"))
+            self.assertFalse(webui.host_allowed("attacker.example", "127.0.0.1"))
+        with mock.patch.dict(os.environ, {"CODESPACES": "true", "CODESPACE_NAME": "cs", "GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN": "app.github.dev"}):
+            self.assertTrue(webui.host_allowed("cs-8787.app.github.dev", "127.0.0.1"))
+            self.assertEqual(webui.standby_mod.codespaces_link(8787, "tok"), "https://cs-8787.app.github.dev/#t=tok")
 
     def test_state_never_contains_key_values(self):
         self.keystore.set("gemini", "AIza-very-secret")

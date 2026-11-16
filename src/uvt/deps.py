@@ -107,10 +107,10 @@ def repair_plan(force=False):
         commands.append(["pkg", "install", "-y"] + TERMUX_PKGS_ML)
         commands.append(_pip("install", "setuptools-rust"))
         commands.append(_pip("install") + (["--force-reinstall"] if force else []) + TERMUX_PIP)
-        commands.append(_pip("install", "--no-deps") + (["--force-reinstall"] if force else []) + ["openai-whisper"])
+        commands.append(_pip("install", "--no-deps") + (["--force-reinstall"] if force else []) + ["openai-whisper>=20240930"])
         notes.append("Termux keeps its own NumPy/PyTorch packages; Numba is replaced by a built-in shim on purpose.")
     elif env.in_virtualenv() or env.IS_WINDOWS:
-        packages = ["yt-dlp", "openai-whisper", "cryptography"]
+        packages = ["yt-dlp>=2025.10.22", "openai-whisper>=20240930", "cryptography>=42.0"]   # same floors as requirements.txt
         commands.append(_pip("install", "--upgrade") + (["--force-reinstall", "--no-cache-dir"] if force else []) + packages)
         if not shutil.which("ffmpeg"):
             if env.IS_WINDOWS:

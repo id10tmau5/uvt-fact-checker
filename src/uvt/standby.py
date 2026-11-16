@@ -96,6 +96,15 @@ def forget_server():
         save_session({"token": session.get("token")})
 
 
+def codespaces_link(port, token):
+    """Return the forwarded https address in GitHub Codespaces, or '' elsewhere."""
+    name = os.environ.get("CODESPACE_NAME")
+    domain = os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN")
+    if os.environ.get("CODESPACES") != "true" or not (name and domain):
+        return ""
+    return "https://%s-%d.%s/#t=%s" % (name, port, domain, token)
+
+
 def link_for(host, port, token):
     """Return the page address with the session token."""
     shown = "127.0.0.1" if host in ("0.0.0.0", "::", "") else ("[%s]" % host if ":" in host else host)
@@ -123,14 +132,38 @@ def local_call(session, path, method="GET", body=None, timeout=3):
         return 0, {}
 
 
+def extra_allowed_hosts():
+    """Hostnames allowed besides this device (UVT_ALLOWED_HOSTS, comma-separated; '*.example.com' or '*').
+
+    For proxies that put UVT behind their own name: GitHub Codespaces port forwarding, Google Colab,
+    a reverse proxy. The session token is still required for everything but the page itself.
+    """
+    raw = os.environ.get("UVT_ALLOWED_HOSTS", "")
+    if os.environ.get("CODESPACES") == "true" and os.environ.get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"):
+        raw += ",*." + os.environ["GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"]
+    return [h.strip().lower() for h in raw.split(",") if h.strip()]
+
+
+def _matches_allowed(host):
+    """Return True when a hostname is in the UVT_ALLOWED_HOSTS list (exact, '*.suffix' or '*')."""
+    for rule in extra_allowed_hosts():
+        if rule == "*" or rule == host or (rule.startswith("*.") and host.endswith(rule[1:])):
+            return True
+    return False
+
+
+def _host_only(value):
+    """Return the hostname part of a Host header or netloc (no port, no IPv6 brackets), lowercased."""
+    host = (value or "").strip().lower()
+    if host.startswith("["):
+        return host[1:].split("]")[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
 def host_allowed(host_header, bound_host):
     """Reject requests whose Host header is a foreign name (DNS-rebinding defence)."""
-    host = (host_header or "").strip().lower()
-    if host.startswith("["):
-        host = host[1:].split("]")[0]
-    else:
-        host = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
-    if host in ("localhost", "127.0.0.1", "::1", bound_host.lower()):
+    host = _host_only(host_header)
+    if host in ("localhost", "127.0.0.1", "::1", bound_host.lower()) or _matches_allowed(host):
         return True
     try:
         ipaddress.ip_address(host)
@@ -162,7 +195,8 @@ def authorised(handler, bound_host, token):
         send(handler, 403, {"error": "Forbidden host."})
         return False
     origin = handler.headers.get("Origin")
-    if origin and urllib.parse.urlparse(origin).netloc != (handler.headers.get("Host") or ""):
+    origin_host = urllib.parse.urlparse(origin or "").netloc
+    if origin and origin_host != (handler.headers.get("Host") or "") and not _matches_allowed(_host_only(origin_host)):
         send(handler, 403, {"error": "Cross-site request refused."})
         return False
     supplied = handler.headers.get("X-UVT-Token") or ""
