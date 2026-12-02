@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : __main__.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Entry point for 'python -m uvt', for running this file
 #                     directly, and for the single-file build (uvt.pyz).
 #                     Applies the Termux patches before anything else loads
 #                     and starts the web standby listener without the CLI.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : cli.py, standby.py, termux_patches.py
 # ==============================================================================
 """Entry point."""

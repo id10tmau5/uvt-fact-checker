@@ -2,13 +2,13 @@
 # ==============================================================================
 #  Script Name      : build_brand.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Developer tool. Generates every logo, icon, favicon and
 #                     banner in assets/brand/ from one set of shapes and the
 #                     colour palette in assets/brand/palette.json. Lettering is
 #                     converted to vector outlines, so the files look the same
 #                     on every device whatever fonts it has.
-#  Requirements     : Python 3.9+, fontTools and Pillow (pip), rsvg-convert
+#  Requirements     : Python 3.10+, fontTools and Pillow (pip), rsvg-convert
 #                     (librsvg), the Inter font (SIL Open Font License 1.1)
 #  Associated Files : assets/brand/palette.json (input), assets/brand/*.svg,
 #                     *.png, favicon.ico (output), src/uvt/brand/ (copies the

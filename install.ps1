@@ -1,13 +1,13 @@
 ﻿# ==============================================================================
 #  Script Name      : install.ps1
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Installs UVT Fact Checker on Windows. Creates a private
 #                     Python virtual environment, installs the Python packages
 #                     UVT needs, copies the single-file app and runs
 #                     'uvt --install' to create the uvt command. Adds the
 #                     command folder to the user PATH. Never needs admin rights.
-#  Requirements     : Windows 10/11, Windows PowerShell 5.1+, Python 3.9+
+#  Requirements     : Windows 10/11, Windows PowerShell 5.1+, Python 3.10+
 #  Associated Files : dist\uvt.pyz (built on demand by scripts\build.py),
 #                     %LOCALAPPDATA%\UVT\ (install location), README.md
 # ==============================================================================
@@ -81,7 +81,7 @@ function Invoke-Step {
     }
 }
 
-# Find a Python 3.9+ interpreter and return its full path.
+# Find a Python 3.10+ interpreter and return its full path.
 function Find-Python {
     $candidates = @(
         @{ Exe = 'py'; Args = @('-3') },
@@ -90,14 +90,14 @@ function Find-Python {
     )
     foreach ($candidate in $candidates) {
         if (-not (Get-Command $candidate.Exe -ErrorAction SilentlyContinue)) { continue }
-        $probe = $candidate.Args + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 9) else str())')
+        $probe = $candidate.Args + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 10) else str())')
         $previous = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try { $found = (& $candidate.Exe @probe 2>$null | Select-Object -First 1) }
         finally { $ErrorActionPreference = $previous }
         if ($found -and (Test-Path -LiteralPath $found)) { return [string]$found }
     }
-    throw 'Python 3.9 or newer was not found. Install it with:  winget install --id Python.Python.3.13 -e'
+    throw 'Python 3.10 or newer was not found. Install it with:  winget install --id Python.Python.3.13 -e'
 }
 
 # Build dist\uvt.pyz when it does not exist yet and return its path.

@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : CHANGELOG.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.0.0
+   Version          : 2.1.0
    Description      : Release history in Keep a Changelog format, newest first.
    Requirements     : none (documentation)
    Associated Files : README.md, src/uvt/__init__.py (version constant)
@@ -12,6 +12,22 @@
 
 All notable changes to UVT Fact Checker are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow semantic versioning.
+
+## [2.1.0] - 2026-12-01
+
+### Changed
+- **Python 3.10 is now the minimum** (was 3.9, which reached end of life in October 2025 and is no longer
+  available on GitHub's current Ubuntu runners). The installers (`install.sh`, `install.ps1`), the runtime
+  check, `scripts/build_portable.ps1`, `scripts/Test-Windows.ps1` and every file header say 3.10+.
+- **Code scanning:** CodeQL now runs through GitHub's default setup (extended query suite) instead of
+  `.github/workflows/codeql.yml`, which is removed; the two cannot run side by side. The README's CodeQL
+  badge, which pointed at the removed workflow, is gone with it.
+
+### Fixed
+- **CI:** the test jobs never installed `cryptography`, so every test run since 2.0.0 failed with
+  `ModuleNotFoundError`. CI now installs it at the floor pinned in `requirements.txt` (Whisper, torch and
+  yt-dlp are faked by `tests/helpers.py`, so the multi-gigabyte installs are skipped). The "oldest supported"
+  test job moved from Python 3.9 to 3.10.
 
 ## [2.0.0] - 2026-11-16
 

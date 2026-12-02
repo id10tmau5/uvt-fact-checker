@@ -1,14 +1,14 @@
 # ==============================================================================
 #  Script Name      : deps.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Dependency health: a cheap check that runs before a job
 #                     (no heavy imports), a deep check for --doctor (real
 #                     imports), and repair/update commands that show what they
 #                     will do before doing it. Termux keeps its native NumPy
 #                     and PyTorch packages and the Numba shim; a remaining
 #                     'pip check' complaint about Numba there is expected.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : env.py, termux_patches.py, install.sh, install.ps1
 # ==============================================================================
 """Dependency checks, bootstrap, repair and update."""

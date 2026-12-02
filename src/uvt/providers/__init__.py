@@ -1,11 +1,11 @@
 # ==============================================================================
 #  Script Name      : __init__.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Provider registry: the menu order, lookup by number, id
 #                     or name, user-added providers, and a factory that builds
 #                     a ready adapter.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : base.py, openai_style.py, anthropic.py, gemini.py,
 #                     custom.py (user-added providers)
 # ==============================================================================

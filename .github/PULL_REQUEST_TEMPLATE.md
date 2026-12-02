@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : PULL_REQUEST_TEMPLATE.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.0.0
+   Version          : 2.1.0
    Description      : Checklist shown when a pull request is opened.
    Requirements     : none (documentation)
    Associated Files : CONTRIBUTING.md

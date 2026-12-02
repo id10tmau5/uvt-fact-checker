@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : openai_style.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Adapters for every provider that speaks an OpenAI-style
 #                     API. OpenAI and xAI use the Responses API (which carries
 #                     the built-in web_search tool); DeepSeek, Perplexity and
 #                     Custom/Local use Chat Completions. One shared request
 #                     function replaces the four copy-pasted blocks in v1.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : base.py, net.py
 # ==============================================================================
 """OpenAI-compatible provider adapters."""

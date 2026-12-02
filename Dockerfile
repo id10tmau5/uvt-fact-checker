@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : Dockerfile
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Container image for UVT Fact Checker: the web interface
 #                     (default) or any 'uvt' command, with nothing installed on
 #                     the host but Docker. Runs as an unprivileged user; keys,

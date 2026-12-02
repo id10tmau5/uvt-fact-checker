@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : base.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : The provider adapter contract plus the resilience logic
 #                     every provider shares: model discovery, intentional
 #                     ranking (never alphabetical), retries with backoff that
 #                     respect Retry-After, fallback to the next model, and an
 #                     audit trail of what was tried and what actually answered.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : net.py, console.py, providers/*.py
 # ==============================================================================
 """Shared provider adapter base class."""

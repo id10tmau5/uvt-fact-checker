@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : net.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Small HTTP layer on urllib: JSON requests with a timeout
 #                     on every call, and one place that turns HTTP/network
 #                     failures into a provider-neutral ApiError category
 #                     (auth, quota, rate limit, server, timeout, ...).
-#  Requirements     : Python 3.9+ (standard library only)
+#  Requirements     : Python 3.10+ (standard library only)
 #  Associated Files : providers/*.py, websearch.py, factcheck.py
 # ==============================================================================
 """HTTP helpers and provider-neutral error classification."""

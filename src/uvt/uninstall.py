@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : uninstall.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : 'uvt --uninstall': removes everything UVT created on this
 #                     device - the app and its private Python environment, the
 #                     'uvt' command, widget shortcuts, share hook, compatibility
@@ -10,7 +10,7 @@
 #                     the saved reports and the downloaded Whisper models.
 #                     Shows the full list first, supports --dry-run, and only
 #                     deletes folders that are recognisably UVT's.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : integrate.py (what --install creates), env.py (paths),
 #                     webui.py (stops the web interface first)
 # ==============================================================================

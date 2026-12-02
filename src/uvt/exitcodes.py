@@ -1,10 +1,10 @@
 # ==============================================================================
 #  Script Name      : exitcodes.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : The process exit codes, defined once so the pipeline, the
 #                     maintenance commands and the documentation agree.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : pipeline.py, deps.py, cli.py, README.md (Exit codes)
 # ==============================================================================
 """Exit codes shared by every command."""

@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : library.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : The report library behind the web interface: per-report
 #                     notes, #tags, lock and pin flags; header parsing and
 #                     search; splitting a report into copyable sections; bulk
 #                     delete into a 30-day trash with restore; and zip export
 #                     of reports, optionally as a diagnostics bundle.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : <reports folder>/.uvt-library.json (notes, tags, flags),
 #                     <reports folder>/.uvt-trash/ (deleted reports + index.json),
 #                     webui.py (consumer), health.py, deps.py, settings.py

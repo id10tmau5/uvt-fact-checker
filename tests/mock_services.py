@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : mock_services.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : A local HTTP server that imitates every outside service
 #                     UVT talks to (seven AI providers, four search backends,
 #                     Google Fact Check and source web pages) so the whole
 #                     pipeline can be tested offline with scripted failures.
-#  Requirements     : Python 3.9+ (standard library only)
+#  Requirements     : Python 3.10+ (standard library only)
 #  Associated Files : tests/test_*.py
 # ==============================================================================
 """Mock AI, search and fact-check services for the test suite."""

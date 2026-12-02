@@ -1,7 +1,7 @@
 // ==============================================================================
 //  Script Name      : devcontainer.json
 //  Author           : Rocky Cooper (id10tmau5)
-//  Version          : 2.0.0
+//  Version          : 2.1.0
 //  Description      : GitHub Codespaces / VS Code dev container: installs ffmpeg
 //                     and UVT's packages, builds the app, and starts the web
 //                     interface on port 8787 (forwarded privately: only you can

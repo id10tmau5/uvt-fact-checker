@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : progress.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Structured progress events for a running job (phases,
 #                     counts, models, evidence sources, live timers and claim
 #                     verdicts), a reducer that turns them into a dashboard
 #                     snapshot for the web interface, and cooperative
 #                     cancellation of a job from another thread.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : pipeline.py, research.py, providers/base.py, console.py,
 #                     webui.py (consumer)
 # ==============================================================================

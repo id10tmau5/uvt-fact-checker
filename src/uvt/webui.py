@@ -1,14 +1,14 @@
 # ==============================================================================
 #  Script Name      : webui.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : The local web interface. A small HTTP server (standard
 #                     library only) that serves one page and a JSON API for
 #                     starting a job, following its progress, reading reports
 #                     and managing settings and keys. Listens on this device
 #                     only unless --host says otherwise; every API call needs
 #                     the session token printed at start-up.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : webui.html (the page), standby.py (standby listener and
 #                     shared helpers), pipeline.py, progress.py, library.py,
 #                     updater.py, health.py, settings.py, keystore.py

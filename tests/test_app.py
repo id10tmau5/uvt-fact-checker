@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : test_app.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : End-to-end tests: the full pipeline and its exit codes
 #                     (pipeline.py), the command line (cli.py), the web
 #                     interface and its security checks (webui.py), system
 #                     integration (integrate.py) and project-wide conventions
 #                     (file headers, single version number).
-#  Requirements     : Python 3.9+, ffmpeg, bash
+#  Requirements     : Python 3.10+, ffmpeg, bash
 #  Associated Files : src/uvt/pipeline.py, cli.py, webui.py, integrate.py
 # ==============================================================================
 """End-to-end tests for the pipeline, CLI, web UI and installer integration."""

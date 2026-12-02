@@ -1,11 +1,11 @@
 # ==============================================================================
 #  Script Name      : health.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Remembers, between runs, which models, web-search allowances
 #                     and search backends failed recently, so the next run does
 #                     not spend minutes re-discovering the same failures.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : providers/base.py, research.py, deps.py (--clear-cache),
 #                     <config dir>/health.json
 # ==============================================================================

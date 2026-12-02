@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : compose.yaml
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Runs the UVT web interface in a container:
 #                     'docker compose up -d', then open the link printed by
 #                     'docker compose logs uvt'. Reachable from this computer

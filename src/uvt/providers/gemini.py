@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : gemini.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Google Gemini adapter. Carries over the v1.15.5-v1.15.7
 #                     resilience work (stable-model filtering, safe response
 #                     parsing, finish-reason diagnostics, thinking disabled on
 #                     2.5 Flash) and adds Grounding with Google Search.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : base.py, net.py
 # ==============================================================================
 """Google / Gemini provider adapter."""

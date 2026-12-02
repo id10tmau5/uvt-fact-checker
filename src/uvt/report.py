@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : report.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Builds the Markdown report: metadata (URL provenance,
 #                     provider, the models that actually produced content and
 #                     the ones only attempted), shareable debunk, claim-by-claim
 #                     findings with numbered clickable sources, rhetoric flags,
 #                     summaries and the full timestamped transcript.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : research.py (input), pipeline.py (caller)
 # ==============================================================================
 """Markdown report builder."""

@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : README.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.0.0
+   Version          : 2.1.0
    Description      : What UVT Fact Checker is, how to install or run it
                       without installing, every command and setting, privacy,
                       exit codes, troubleshooting and the project layout.
@@ -21,9 +21,8 @@
 <br><br>
 
 [![CI](https://github.com/id10tmau5/uvt-fact-checker/actions/workflows/ci.yml/badge.svg)](https://github.com/id10tmau5/uvt-fact-checker/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/id10tmau5/uvt-fact-checker/actions/workflows/codeql.yml/badge.svg)](https://github.com/id10tmau5/uvt-fact-checker/actions/workflows/codeql.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2546C8)](LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-0B6BA8)](https://www.python.org/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-0B6BA8)](https://www.python.org/)
 [![No telemetry](https://img.shields.io/badge/telemetry-none-0B7A6E)](PRIVACY.md)
 
 **Paste a video link. Get a sourced fact-check.**<br>
@@ -97,13 +96,13 @@ Android — install [Termux](https://f-droid.org/packages/com.termux/),
 pkg install git python && git clone https://github.com/id10tmau5/uvt-fact-checker.git ~/uvt-fact-checker && bash ~/uvt-fact-checker/install.sh
 ```
 
-Linux (needs git, Python 3.9+ and ffmpeg):
+Linux (needs git, Python 3.10+ and ffmpeg):
 
 ```bash
 git clone https://github.com/id10tmau5/uvt-fact-checker.git ~/uvt-fact-checker && bash ~/uvt-fact-checker/install.sh
 ```
 
-Windows, in PowerShell (needs git, Python 3.9+ and ffmpeg: `winget install --id Git.Git -e`,
+Windows, in PowerShell (needs git, Python 3.10+ and ffmpeg: `winget install --id Git.Git -e`,
 `winget install --id Python.Python.3.13 -e`, `winget install --id Gyan.FFmpeg -e`):
 
 ```powershell
@@ -561,7 +560,7 @@ uvt-fact-checker/
 ├── requirements.txt      Python packages with minimum versions
 ├── Dockerfile, compose.yaml, .dockerignore
 ├── .devcontainer/        GitHub Codespaces setup
-├── .github/              CI, CodeQL, OSV-Scanner, release workflows; issue and PR templates
+├── .github/              CI, OSV-Scanner, release workflows; issue and PR templates
 ├── notebooks/            UVT_Colab.ipynb
 ├── src/uvt/              the application (see docs/architecture.md)
 │   ├── providers/        one adapter per AI provider, plus user-added ones

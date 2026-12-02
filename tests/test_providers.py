@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : test_providers.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Tests for every provider adapter against synthetic
 #                     fixtures: model ranking, normal and empty responses,
 #                     400/401/403/404/429/5xx/timeout handling, safety blocks,
 #                     fallback order, citations and the audit trail.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : src/uvt/providers/*.py, tests/mock_services.py
 # ==============================================================================
 """Tests for provider adapters and the shared retry/fallback logic."""
