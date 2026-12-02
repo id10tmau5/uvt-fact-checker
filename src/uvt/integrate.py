@@ -1,14 +1,14 @@
 # ==============================================================================
 #  Script Name      : integrate.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Explicit, one-time system integration (run with
 #                     'uvt --install'): the 'uvt' launcher, a compatibility
 #                     stub at ~/universal_video_transcriber.py so an existing
 #                     Termux:Widget shortcut keeps working, refreshed Android
 #                     widget shortcuts, and the Android share-sheet hook.
 #                     v1 did this silently on every launch; v2 never does.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : ~/universal_video_transcriber.py (generated stub),
 #                     <bin dir>/uvt or uvt.cmd (generated),
 #                     ~/.shortcuts/UVT_Quick_Check.sh, ~/.shortcuts/tasks/UVT_Web_UI.sh,
@@ -111,7 +111,7 @@ def write_launcher():
         # cmd.exe reads batch files in the OEM code page: switch to UTF-8 so non-ASCII
         # profile paths survive, and double any % so it is not taken as a variable.
         body = "@echo off\r\nchcp 65001 >nul\r\n%s\r\n\"%s\" \"%s\" %%*\r\n" % (
-            header("uvt.cmd", "Starts UVT Fact Checker.", "Windows, Python 3.9+", args[0], comment="REM").replace("%", "%%").replace("\n", "\r\n"),
+            header("uvt.cmd", "Starts UVT Fact Checker.", "Windows, Python 3.10+", args[0], comment="REM").replace("%", "%%").replace("\n", "\r\n"),
             python.replace("%", "%%"), args[0].replace("%", "%%"))
         _write(path, body, newline="")
         return path
@@ -120,7 +120,7 @@ def write_launcher():
         console.warn("An unrelated 'uvt' command was found; it was kept as %s" % _backup(path))
     shebang = TERMUX_BASH if env.IS_TERMUX else "#!/usr/bin/env bash"
     body = "%s\n%s\nexec %s %s \"$@\"\n" % (
-        shebang, header("uvt", "Starts UVT Fact Checker.", "bash, Python 3.9+", args[0]), _sh_quote(python), _sh_quote(args[0]))
+        shebang, header("uvt", "Starts UVT Fact Checker.", "bash, Python 3.10+", args[0]), _sh_quote(python), _sh_quote(args[0]))
     _write(path, body, executable=True)
     return path
 
@@ -149,7 +149,7 @@ def write_compat_stub():
         "if __name__ == \"__main__\":\n"
         "    sys.exit(subprocess.call([PYTHON, TARGET] + sys.argv[1:]))\n"
     ) % (header("universal_video_transcriber.py", "Forwards the v1 script path to UVT Fact Checker v2.",
-                "Python 3.9+", args[0]), python, args[0])
+                "Python 3.10+", args[0]), python, args[0])
     _write(path, body, executable=True)
     return path, backup
 

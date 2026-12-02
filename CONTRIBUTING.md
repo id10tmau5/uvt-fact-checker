@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : CONTRIBUTING.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.0.0
+   Version          : 2.1.0
    Description      : How to report problems, set up a development copy, run
                       the tests and send a change.
    Requirements     : none (documentation)
@@ -24,7 +24,7 @@ are already removed, but read it before posting. Security problems go through
 
 ## Development setup
 
-UVT is plain Python 3.9+ with only the standard library at its core, so you can
+UVT is plain Python 3.10+ with only the standard library at its core, so you can
 work on it without installing Whisper or PyTorch:
 
 ```bash

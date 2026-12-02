@@ -1,13 +1,16 @@
 # ==============================================================================
 #  Script Name      : ci.yml
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Continuous integration: unit tests on Linux and Windows
-#                     with the oldest and newest supported Python, file-header
+#                     with the oldest and newest supported Python (the test
+#                     dependency, cryptography, is installed at the floor
+#                     pinned in requirements.txt; Whisper, torch and yt-dlp
+#                     are faked by tests/helpers.py, so they are not), file-header
 #                     and version check, shell and PowerShell syntax checks,
 #                     and a Docker image build (not pushed).
 #  Requirements     : GitHub Actions
-#  Associated Files : tests/, scripts/build.py, install.sh, install.ps1,
+#  Associated Files : tests/, requirements.txt, scripts/build.py, install.sh, install.ps1,
 #                     scripts/*.ps1, Dockerfile
 # ==============================================================================
 name: CI
@@ -36,12 +39,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python: ["3.9", "3.12"]
+        python: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
+      - name: Install test dependencies
+        shell: bash
+        # Only cryptography is needed: the tests fake Whisper, torch and
+        # yt-dlp. The requirement line comes from requirements.txt so the
+        # floor is defined in one place.
+        run: |
+          req="$(grep -E '^cryptography' requirements.txt)"
+          python -m pip install --disable-pip-version-check "$req"
       - name: Unit tests
         run: python -W ignore -m unittest discover -s tests -b
       - name: Headers, versions and build

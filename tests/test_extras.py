@@ -2,12 +2,12 @@
 # ==============================================================================
 #  Script Name      : test_extras.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Tests for user-added providers, per-run endpoint and model
 #                     overrides, where-to-get-a-key links, the uninstaller,
 #                     log clearing, the terminal banner and colour rules, the
 #                     report disclaimer and safe upload file names.
-#  Requirements     : Python 3.9+ (standard library only)
+#  Requirements     : Python 3.10+ (standard library only)
 #  Associated Files : src/uvt/providers/custom.py, src/uvt/uninstall.py,
 #                     src/uvt/cli.py, src/uvt/console.py, helpers.py,
 #                     mock_services.py

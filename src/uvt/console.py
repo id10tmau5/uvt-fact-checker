@@ -1,14 +1,14 @@
 # ==============================================================================
 #  Script Name      : console.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : All user-facing terminal output: tagged status lines that
 #                     wrap with a hanging indent, section spacing, an elapsed
 #                     time ticker for slow phases, and a debug log file. Output
 #                     can also be mirrored to listeners (the web UI job log).
 #                     Optional colour (NO_COLOR, TERM=dumb and pipes turn it
 #                     off) and the width-aware ASCII banner.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : env.py (log file path)
 # ==============================================================================
 """Console output helpers shared by the CLI and the web UI."""

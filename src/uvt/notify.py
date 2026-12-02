@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : notify.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Platform notifications, wake lock and "open the report".
 #                     On Android the notification is tappable (opens the
 #                     report) and has a Share button. Failures notify too, so a
 #                     widget run never ends silently.
-#  Requirements     : Python 3.9+; Termux:API on Android, notify-send on Linux
+#  Requirements     : Python 3.10+; Termux:API on Android, notify-send on Linux
 #  Associated Files : none
 # ==============================================================================
 """Notifications, wake lock and file opening."""

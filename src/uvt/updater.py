@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : updater.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : "Update UVT" for the web interface: remembers which git
 #                     checkout UVT was installed from, checks the remote for new
 #                     commits (git fetch), and installs them (git pull --ff-only,
 #                     then the platform installer). Records when it last checked
 #                     and when UVT was last installed or updated.
-#  Requirements     : Python 3.9+, git (for checking and updating)
+#  Requirements     : Python 3.10+, git (for checking and updating)
 #  Associated Files : <config dir>/install.json (written by 'uvt --install'),
 #                     <config dir>/update.json (last check result),
 #                     install.sh / install.ps1 in the recorded checkout

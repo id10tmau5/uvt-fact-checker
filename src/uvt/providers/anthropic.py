@@ -1,10 +1,10 @@
 # ==============================================================================
 #  Script Name      : anthropic.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Anthropic Claude adapter (Messages API) with the server
 #                     side web_search tool and its citation blocks.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : base.py, net.py
 # ==============================================================================
 """Anthropic / Claude provider adapter."""

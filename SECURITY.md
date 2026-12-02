@@ -2,12 +2,11 @@
   ==============================================================================
    Script Name      : SECURITY.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.0.0
+   Version          : 2.1.0
    Description      : Supported versions, how to report a vulnerability, and the
                       security design in brief.
    Requirements     : none (documentation)
-   Associated Files : PRIVACY.md, .github/workflows/codeql.yml,
-                      .github/workflows/osv-scanner.yml
+   Associated Files : PRIVACY.md, .github/workflows/osv-scanner.yml
   ==============================================================================
 -->
 # Security policy
@@ -42,7 +41,8 @@ the changelog unless you would rather not be.
   private network address.
 - **Uninstall** only deletes folders it recognises as a UVT install.
 - **Supply chain:** dependencies have minimum versions (`requirements.txt`);
-  CodeQL and OSV-Scanner run on every push; GitHub Actions use pinned major
+  CodeQL (GitHub default setup, extended queries) and OSV-Scanner run on
+  every push; GitHub Actions use pinned major
   versions and the least permissions they need.
 
 Exposing the web interface beyond your own device (`--host 0.0.0.0`,

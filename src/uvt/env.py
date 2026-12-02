@@ -1,10 +1,10 @@
 # ==============================================================================
 #  Script Name      : env.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Platform detection and every filesystem location UVT uses.
 #                     Nothing here creates or changes files at import time.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : ~/.config/uvt (POSIX) or %APPDATA%\UVT (Windows),
 #                     ~/UVT_transcripts
 # ==============================================================================
@@ -13,7 +13,7 @@
 import os
 import sys
 
-MIN_PYTHON = (3, 9)
+MIN_PYTHON = (3, 10)
 
 IS_WINDOWS = os.name == "nt"
 IS_TERMUX = os.name == "posix" and "com.termux" in os.environ.get("PREFIX", "")

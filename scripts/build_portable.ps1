@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 #  Script Name      : build_portable.ps1
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Builds the portable Windows edition: one ZIP that runs
 #                     after unzipping, with no installation. It contains the
 #                     official embeddable Python, UVT's packages (CPU-only
@@ -9,7 +9,7 @@
 #                     launchers that keep every setting, key, report and model
 #                     inside the folder (deleting the folder removes UVT).
 #  Requirements     : Windows 10/11, Windows PowerShell 5.1+ or PowerShell 7,
-#                     internet access, Python 3.9+ on the build machine (to
+#                     internet access, Python 3.10+ on the build machine (to
 #                     build uvt.pyz), about 3 GB of free space
 #  Associated Files : requirements.txt, scripts/build.py, dist/ (output:
 #                     UVT-Portable-<version>-win64.zip),
@@ -55,16 +55,16 @@ function Get-UvtVersion {
     throw 'Could not read __version__ from src\uvt\__init__.py'
 }
 
-# Find a Python 3.9+ on the build machine (only used to build uvt.pyz).
+# Find a Python 3.10+ on the build machine (only used to build uvt.pyz).
 function Find-BuildPython {
     foreach ($candidate in @(@('py', '-3'), @('python'), @('python3'))) {
         $exe = $candidate[0]
         if (-not (Get-Command $exe -ErrorAction SilentlyContinue)) { continue }
         $rest = @($candidate | Select-Object -Skip 1)
-        $ok = & $exe @rest -c 'import sys; print(sys.version_info >= (3, 9))' 2>$null
+        $ok = & $exe @rest -c 'import sys; print(sys.version_info >= (3, 10))' 2>$null
         if ($ok -eq 'True') { return ,$candidate }
     }
-    throw 'Python 3.9+ is needed on the build machine to build uvt.pyz.'
+    throw 'Python 3.10+ is needed on the build machine to build uvt.pyz.'
 }
 
 # Unpack the embeddable Python and let it use site-packages.

@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : termux_patches.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Termux-only runtime workarounds, ported unchanged in
 #                     behaviour from UVT v1.15.7: single-threaded math
 #                     libraries, a stand-in multiprocessing SemLock, a silenced
 #                     resource tracker and a lightweight numba shim.
-#  Requirements     : Python 3.9+; only acts when running inside Termux
+#  Requirements     : Python 3.10+; only acts when running inside Termux
 #  Associated Files : env.py (IS_TERMUX), __main__.py (calls apply() first)
 # ==============================================================================
 """Termux runtime patches.

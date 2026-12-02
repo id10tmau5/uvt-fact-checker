@@ -2,14 +2,14 @@
 # ==============================================================================
 #  Script Name      : install.sh
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Installs UVT Fact Checker on Android/Termux or Linux.
 #                     Termux: installs the native packages UVT relies on.
 #                     Linux: creates a private virtual environment (the system
 #                     Python is never modified and sudo is never used).
 #                     Then copies the single-file app and runs 'uvt --install'
 #                     to create the command, widget shortcuts and share hook.
-#  Requirements     : bash, Python 3.9+; Termux (pkg) or Linux with python3-venv
+#  Requirements     : bash, Python 3.10+; Termux (pkg) or Linux with python3-venv
 #  Associated Files : dist/uvt.pyz (built on demand by scripts/build.py),
 #                     ~/.local/share/uvt/ (install location), README.md
 # ==============================================================================
@@ -102,21 +102,21 @@ detect_platform() {
     say "INFO" "Platform: $PLATFORM"
 }
 
-# Find a Python interpreter that is new enough (3.9+).
+# Find a Python interpreter that is new enough (3.10+).
 find_python() {
     local candidate=""
     for candidate in python3 python; do
         if command -v "$candidate" >/dev/null 2>&1 &&
-            "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null; then
+            "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null; then
             PYTHON="$(command -v "$candidate")"
             say "INFO" "Python: $PYTHON ($("$PYTHON" -c 'import platform; print(platform.python_version())'))"
             return 0
         fi
     done
     if [[ "$PLATFORM" == "termux" ]]; then
-        die "Python 3.9+ was not found. Install it with:  pkg install python"
+        die "Python 3.10+ was not found. Install it with:  pkg install python"
     fi
-    die "Python 3.9+ was not found. Install it with your package manager, e.g.:  sudo apt-get install -y python3 python3-venv"
+    die "Python 3.10+ was not found. Install it with your package manager, e.g.:  sudo apt-get install -y python3 python3-venv"
 }
 
 # Build dist/uvt.pyz from the sources. In a source checkout it is always rebuilt,

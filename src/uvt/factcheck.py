@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : factcheck.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Google Fact Check Tools client. Queried once per
 #                     normalised claim (v1 sent the first 200 characters of the
 #                     transcript, which almost never matched anything). The key
 #                     is optional: without it this source is simply skipped.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : net.py, research.py
 # ==============================================================================
 """Google Fact Check Tools API client."""

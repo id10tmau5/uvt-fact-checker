@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : test_core.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Tests for the small core modules: console.py (wrapping),
 #                     settings.py, keystore.py (encryption, permissions, v1
 #                     migration, passphrase mode), media.py (input parsing,
 #                     URL provenance, job folders, ffmpeg extraction),
 #                     report.py, deps.py and termux_patches.py.
-#  Requirements     : Python 3.9+, ffmpeg, cryptography
+#  Requirements     : Python 3.10+, ffmpeg, cryptography
 #  Associated Files : src/uvt/console.py, settings.py, keystore.py, media.py,
 #                     report.py, deps.py, termux_patches.py
 # ==============================================================================

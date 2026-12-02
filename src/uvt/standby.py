@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : standby.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : The web interface's standby listener and the pieces it
 #                     shares with webui.py (session file, Host check, response
 #                     headers, the offline service worker, detached start).
@@ -10,7 +10,7 @@
 #                     notification) can start it again with one tap. It imports
 #                     only the standard library and UVT's lean modules, and
 #                     answers nothing but the page, a ping, Start and Shut down.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : webui.py (the full server), webui.html (the page),
 #                     notify.py (notifications), integrate.py (app command)
 # ==============================================================================

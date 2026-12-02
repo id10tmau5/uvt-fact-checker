@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : pipeline.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Runs one complete job (source -> audio -> transcript ->
 #                     research -> report -> notification) for both the CLI and
 #                     the web UI, and owns the exit-code contract. A failed
 #                     analysis never loses the transcript: the report is still
 #                     written and flagged as a partial success.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : media.py, transcribe.py, research.py, report.py, notify.py
 # ==============================================================================
 """End-to-end job orchestration."""

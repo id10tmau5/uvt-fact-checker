@@ -2,7 +2,7 @@
 # ==============================================================================
 #  Script Name      : uvt_env_probe.sh
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Read-only Termux/Python environment probe for diagnosing
 #                     dependency problems. Makes no package or configuration
 #                     changes. 'uvt --doctor' covers the same ground from inside

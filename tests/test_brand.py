@@ -2,13 +2,13 @@
 # ==============================================================================
 #  Script Name      : test_brand.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Guards the colour palette and brand assets: every text
 #                     colour meets WCAG 2.2 AA contrast (4.5:1) on every
 #                     background, focus and borders meet 3:1, the web page uses
 #                     exactly the colours in palette.json, verdict badges are
 #                     readable, and the files the app ships exist.
-#  Requirements     : Python 3.9+ (standard library only)
+#  Requirements     : Python 3.10+ (standard library only)
 #  Associated Files : assets/brand/palette.json, src/uvt/webui.html,
 #                     src/uvt/brand/ (favicon.svg, favicon.ico, widget-icon.png)
 # ==============================================================================

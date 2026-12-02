@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 #  Script Name      : Test-Windows.ps1
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Unattended Windows acceptance test for UVT. Asks every
 #                     question up front (missing tools, repository folder and
 #                     clone URL, install folder, API key, test video),
@@ -175,12 +175,12 @@ function Write-ManualHint {
     Write-Host ('    explorer.exe "{0}\System32\WindowsPowerShell\v1.0\powershell.exe"' -f $env:WINDIR)
 }
 
-# Return a Python 3.9+ launcher description, or $null.
+# Return a Python 3.10+ launcher description, or $null.
 function Find-Python {
     $candidates = @(@{ Exe = 'py'; Args = @('-3') }, @{ Exe = 'python'; Args = @() }, @{ Exe = 'python3'; Args = @() })
     foreach ($candidate in $candidates) {
         if (-not (Get-Command $candidate.Exe -ErrorAction SilentlyContinue)) { continue }
-        $probe = $candidate.Args + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 9) else str())')
+        $probe = $candidate.Args + @('-c', 'import sys; print(sys.executable if sys.version_info >= (3, 10) else str())')
         $found = (& $candidate.Exe @probe 2>$null | Select-Object -First 1)
         if ($found -and (Test-Path -LiteralPath $found)) { return [string]$found }
     }
@@ -283,7 +283,7 @@ function Invoke-Preflight {
         if (-not (Install-WithWinget -Id 'Git.Git' -Name 'git')) { return $false }
     }
     if (-not (Find-Python)) {
-        if (-not (Confirm-Choice 'Python 3.9+ is missing. Install Python 3.13 with winget now?')) { return $false }
+        if (-not (Confirm-Choice 'Python 3.10+ is missing. Install Python 3.13 with winget now?')) { return $false }
         if (-not (Install-WithWinget -Id 'Python.Python.3.13' -Name 'Python 3.13')) { return $false }
         if (-not (Find-Python)) { Write-Status 'ERROR' 'Python still is not found. Open a new window and run this again.'; return $false }
     }

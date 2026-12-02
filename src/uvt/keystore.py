@@ -1,14 +1,14 @@
 # ==============================================================================
 #  Script Name      : keystore.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Encrypted storage for API keys. Default mode keeps a
 #                     random key file beside the data (protects against casual
 #                     reads and accidental commits, not against someone with
 #                     full access to the account). Optional passphrase mode
 #                     derives the key from a passphrase that is never stored.
 #                     Also migrates the v1.x config.json automatically.
-#  Requirements     : Python 3.9+, cryptography
+#  Requirements     : Python 3.10+, cryptography
 #  Associated Files : <config dir>/secrets.json, <config dir>/.uvt_key,
 #                     <config dir>/config.json (v1.x, read once for migration)
 # ==============================================================================

@@ -1,11 +1,11 @@
 # ==============================================================================
 #  Script Name      : test_net.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Tests for net.py: HTTP status classification, the
 #                     quota-versus-rate-limit decision, Retry-After parsing,
 #                     timeouts and network errors.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : src/uvt/net.py, tests/mock_services.py
 # ==============================================================================
 """Tests for the HTTP layer."""

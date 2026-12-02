@@ -1,13 +1,13 @@
 # ==============================================================================
 #  Script Name      : custom.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : User-added AI providers: any OpenAI-compatible endpoint
 #                     (OpenRouter, Groq, Mistral, Together, LM Studio, a remote
 #                     Ollama, vLLM...) saved under a short name in settings and
 #                     offered in every provider menu next to the built-in ones.
 #                     Also the presets that fill in a known service's address.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : openai_style.py (the request code), __init__.py
 #                     (registry), ../settings.py ('custom_providers')
 # ==============================================================================

@@ -2,13 +2,13 @@
 # ==============================================================================
 #  Script Name      : build.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Developer tool. 'build' packs src/uvt into the single
 #                     file dist/uvt.pyz; 'check' verifies that every file
 #                     header carries the version in src/uvt/__init__.py;
 #                     'set-version X.Y.Z' rewrites that constant and every
 #                     header in one step.
-#  Requirements     : Python 3.9+ (standard library only)
+#  Requirements     : Python 3.10+ (standard library only)
 #  Associated Files : src/uvt/ (input), dist/uvt.pyz (output, git-ignored)
 # ==============================================================================
 """Build, version-check and version-bump helper for UVT Fact Checker."""

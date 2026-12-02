@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : research.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : The research engine. Reads the WHOLE transcript in
 #                     chunks, extracts and de-duplicates claims, ranks them,
 #                     researches each important claim on its own (Google Fact
@@ -10,7 +10,7 @@
 #                     synthesis (shareable debunk, rhetoric flags, summaries).
 #                     Source URLs always come from retrieval, never from model
 #                     prose, so the report cannot contain invented links.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : providers/, websearch.py, factcheck.py, report.py
 # ==============================================================================
 """Claim extraction, per-claim research, verdicts and synthesis."""

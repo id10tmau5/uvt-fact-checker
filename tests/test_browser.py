@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_browser.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Drives the web interface in a real headless browser:
 #                     page load under the Content-Security-Policy, starting a
 #                     job, live progress, opening a report, saving settings
@@ -9,7 +9,7 @@
 #                     Start / Shut down with the standby listener and offline copy.
 #                     Skipped automatically when Playwright or Chrome is not
 #                     installed.
-#  Requirements     : Python 3.9+, playwright (optional), Chrome/Chromium (optional)
+#  Requirements     : Python 3.10+, playwright (optional), Chrome/Chromium (optional)
 #  Associated Files : src/uvt/webui.py, src/uvt/webui.html, tests/mock_services.py
 # ==============================================================================
 """Browser-level tests for the web interface (optional dependencies)."""

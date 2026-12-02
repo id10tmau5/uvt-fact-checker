@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : cli.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Command-line interface: argument parsing, the interactive
 #                     menu, provider selection, the key and settings managers,
 #                     and maintenance commands. main() only dispatches and owns
 #                     the exit code.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : pipeline.py, webui.py, deps.py, integrate.py, README.md
 # ==============================================================================
 """UVT command-line interface."""

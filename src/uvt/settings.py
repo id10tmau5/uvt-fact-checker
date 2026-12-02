@@ -1,11 +1,11 @@
 # ==============================================================================
 #  Script Name      : settings.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Non-secret user settings (default provider, Whisper model,
 #                     research mode and so on) stored as plain JSON. Secrets
 #                     live in keystore.py, never here.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : <config dir>/settings.json
 # ==============================================================================
 """Load, validate and save UVT settings."""

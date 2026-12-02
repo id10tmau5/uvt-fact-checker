@@ -1,12 +1,12 @@
 # ==============================================================================
 #  Script Name      : helpers.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.0.0
+#  Version          : 2.1.0
 #  Description      : Shared test scaffolding: puts src/ on the import path,
 #                     gives each test an isolated home folder, removes retry
 #                     delays, and provides stand-ins for Whisper, PyTorch and
 #                     yt-dlp so the pipeline can run without them.
-#  Requirements     : Python 3.9+
+#  Requirements     : Python 3.10+
 #  Associated Files : tests/test_*.py, tests/mock_services.py
 # ==============================================================================
 """Shared helpers for the UVT test suite."""
