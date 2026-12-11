@@ -5,12 +5,11 @@
 #  Description      : Continuous integration: unit tests on Linux and Windows
 #                     (both must pass) with the oldest and newest supported
 #                     Python (the test dependency, cryptography, is installed
-#                     at the floor
-#                     pinned in requirements.txt; Whisper, torch and yt-dlp
-#                     are faked by tests/helpers.py, so they are not; ffmpeg
-#                     is installed because the media tests run it), file-header
-#                     and version check, shell and PowerShell syntax checks,
-#                     and a Docker image build (not pushed).
+#                     at the floor pinned in requirements.txt; Whisper, torch
+#                     and yt-dlp are faked by tests/helpers.py, so they are
+#                     not; ffmpeg is installed because the media tests run it),
+#                     file-header and version check, shell and PowerShell
+#                     syntax checks, and a Docker image build (not pushed).
 #  Requirements     : GitHub Actions
 #  Associated Files : tests/, requirements.txt, scripts/build.py, install.sh, install.ps1,
 #                     scripts/*.ps1, Dockerfile
