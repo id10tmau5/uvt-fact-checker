@@ -3,8 +3,9 @@
 #  Author           : Rocky Cooper (id10tmau5)
 #  Version          : 2.1.1
 #  Description      : Continuous integration: unit tests on Linux and Windows
-#                     with the oldest and newest supported Python (the test
-#                     dependency, cryptography, is installed at the floor
+#                     (both must pass) with the oldest and newest supported
+#                     Python (the test dependency, cryptography, is installed
+#                     at the floor
 #                     pinned in requirements.txt; Whisper, torch and yt-dlp
 #                     are faked by tests/helpers.py, so they are not; ffmpeg
 #                     is installed because the media tests run it), file-header
@@ -33,9 +34,6 @@ jobs:
   tests:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # Windows results are reported but do not block yet: the suite was written
-    # on Linux and Android, and Windows runs have not been confirmed in CI.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:

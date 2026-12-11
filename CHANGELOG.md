@@ -39,6 +39,7 @@ All notable changes to UVT Fact Checker are recorded here. The format follows
   distribution installed, and write their helper scripts with LF line endings. Permission-bit checks
   (`0o600`/`0o700`) run only on Linux and Android, since Windows has no such bits. The unrelated-launcher
   test uses `uvt.cmd` and the broken-ffmpeg test uses `.cmd` stand-ins on Windows.
+- **CI:** Windows test jobs now block like the Linux ones (they were allowed to fail while unconfirmed).
 
 ## [2.1.0] - 2026-12-01
 
