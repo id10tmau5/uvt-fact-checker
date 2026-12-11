@@ -34,6 +34,11 @@ All notable changes to UVT Fact Checker are recorded here. The format follows
 - **Tests on Windows:** the `file://` source test builds its link with `Path.as_uri()` (a Windows path glued
   after `file://` is not a valid link), and the launcher test runs `uvt.cmd`, which is what the installer
   creates on Windows.
+- **Tests on Windows (the rest):** the bash-script tests (installer, Quick Check widget, Termux hooks) run
+  under Git for Windows' bash instead of `System32\bash.exe`, the WSL launcher that fails with no Linux
+  distribution installed, and write their helper scripts with LF line endings. Permission-bit checks
+  (`0o600`/`0o700`) run only on Linux and Android, since Windows has no such bits. The unrelated-launcher
+  test uses `uvt.cmd` and the broken-ffmpeg test uses `.cmd` stand-ins on Windows.
 
 ## [2.1.0] - 2026-12-01
 

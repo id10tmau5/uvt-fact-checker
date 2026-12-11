@@ -16,7 +16,6 @@
 import json
 import os
 import pathlib
-import stat
 import subprocess
 import sys
 import time
@@ -98,8 +97,8 @@ class KeystoreTests(helpers.IsolatedCase):
         self.assertNotIn("sk-secret-value", raw)
         self.assertEqual(keystore.Keystore().get("openai"), "sk-secret-value")
         for path in (keystore.secrets_path(), keystore.key_file_path()):
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600, path)
-        self.assertEqual(stat.S_IMODE(os.stat(env.config_dir()).st_mode), 0o700)
+            self.assert_mode(path, 0o600)
+        self.assert_mode(env.config_dir(), 0o700)
         self.assertTrue(store.delete("openai"))
         self.assertFalse(keystore.Keystore().has("openai"))
         with self.assertRaises(keystore.KeystoreError):
