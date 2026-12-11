@@ -22,9 +22,9 @@ All notable changes to UVT Fact Checker are recorded here. The format follows
 - **Author check:** the header test no longer lists a name to ban. It now checks that every `Author :` line carries
   the standard attribution, which catches any older author string without spelling one out.
 - **`scripts/uvt_env_probe.sh`:** the shebang is now `#!/usr/bin/env bash` instead of a Termux-only path.
-- **Security floors:** `requirements.txt` sets minimum versions for `certifi`, `idna` and `tqdm`, which
-  openai-whisper and yt-dlp pull in, so the OSV-Scanner check no longer resolves them to versions with known
-  advisories.
+- **Security floors:** `requirements.txt` sets minimum versions for `certifi`, `idna`, `tqdm` and `torch`,
+  which openai-whisper and yt-dlp pull in, so the OSV-Scanner check no longer resolves them to versions with
+  known, fixed advisories. The `torch>=2.13.0` floor also upgrades an older PyTorch on Colab.
 
 ### Fixed
 - **CI:** the test jobs now install ffmpeg (apt on Linux, Chocolatey on Windows). Four media and dependency

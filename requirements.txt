@@ -8,9 +8,11 @@
 #                     and the OSV-Scanner dependency check. install.sh and
 #                     install.ps1 install the same packages with the same floors.
 #                     PyTorch comes with openai-whisper (CPU-only builds are
-#                     installed first where size matters). The last three lines
+#                     installed first where size matters). The last four lines
 #                     are security floors for packages that openai-whisper and
 #                     yt-dlp pull in; fresh installs already get newer versions.
+#                     The torch floor also upgrades an older PyTorch (for example
+#                     on Colab) to a release with current security fixes.
 #  Requirements     : Python 3.10+, pip
 #  Associated Files : install.sh, install.ps1, Dockerfile, .devcontainer/,
 #                     notebooks/UVT_Colab.ipynb, scripts/build_portable.ps1
@@ -22,3 +24,4 @@ cryptography>=42.0
 certifi>=2026.10.18
 idna>=3.15
 tqdm>=4.66.3
+torch>=2.13.0
