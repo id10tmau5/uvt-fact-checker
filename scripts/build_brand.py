@@ -2,7 +2,7 @@
 # ==============================================================================
 #  Script Name      : build_brand.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Developer tool. Generates every logo, icon, favicon and
 #                     banner in assets/brand/ from one set of shapes and the
 #                     colour palette in assets/brand/palette.json. Lettering is

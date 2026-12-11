@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : settings.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Non-secret user settings (default provider, Whisper model,
 #                     research mode and so on) stored as plain JSON. Secrets
 #                     live in keystore.py, never here.

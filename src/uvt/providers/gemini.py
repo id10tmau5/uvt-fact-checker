@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : gemini.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Google Gemini adapter. Carries over the v1.15.5-v1.15.7
 #                     resilience work (stable-model filtering, safe response
 #                     parsing, finish-reason diagnostics, thinking disabled on

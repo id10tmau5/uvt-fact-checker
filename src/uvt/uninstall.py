@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : uninstall.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : 'uvt --uninstall': removes everything UVT created on this
 #                     device - the app and its private Python environment, the
 #                     'uvt' command, widget shortcuts, share hook, compatibility

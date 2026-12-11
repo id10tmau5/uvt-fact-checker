@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : report.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Builds the Markdown report: metadata (URL provenance,
 #                     provider, the models that actually produced content and
 #                     the ones only attempted), shareable debunk, claim-by-claim

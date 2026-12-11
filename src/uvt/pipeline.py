@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : pipeline.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Runs one complete job (source -> audio -> transcript ->
 #                     research -> report -> notification) for both the CLI and
 #                     the web UI, and owns the exit-code contract. A failed

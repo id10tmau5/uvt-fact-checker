@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : CHANGELOG.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : Release history in Keep a Changelog format, newest first.
    Requirements     : none (documentation)
    Associated Files : README.md, src/uvt/__init__.py (version constant)
@@ -12,6 +12,34 @@
 
 All notable changes to UVT Fact Checker are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow semantic versioning.
+
+## [2.1.1] - 2026-12-11
+
+### Changed
+- **Generic examples for public use:** the README's everyday-use example now points at a public sample video
+  instead of a personal Facebook share link, and the tests use a made-up share link and a neutral name in their
+  report notes.
+- **Author check:** the header test no longer lists a name to ban. It now checks that every `Author :` line carries
+  the standard attribution, which catches any older author string without spelling one out.
+- **`scripts/uvt_env_probe.sh`:** the shebang is now `#!/usr/bin/env bash` instead of a Termux-only path.
+- **Security floors:** `requirements.txt` sets minimum versions for `certifi`, `idna`, `tqdm` and `torch`,
+  which openai-whisper and yt-dlp pull in, so the OSV-Scanner check no longer resolves them to versions with
+  known, fixed advisories. The `torch>=2.13.0` floor also upgrades an older PyTorch on Colab.
+
+### Fixed
+- **CI:** the test jobs now install ffmpeg (apt on Linux, Chocolatey on Windows). Four media and dependency
+  tests had failed on every run because the runners no longer ship it.
+- **Tests on Python 3.10-3.12:** the help-text test accepts both argparse layouts (`-P, --provider NAME` on
+  3.13+, `-P NAME, --provider NAME` before).
+- **Tests on Windows:** the `file://` source test builds its link with `Path.as_uri()` (a Windows path glued
+  after `file://` is not a valid link), and the launcher test runs `uvt.cmd`, which is what the installer
+  creates on Windows.
+- **Tests on Windows (the rest):** the bash-script tests (installer, Quick Check widget, Termux hooks) run
+  under Git for Windows' bash instead of `System32\bash.exe`, the WSL launcher that fails with no Linux
+  distribution installed, and write their helper scripts with LF line endings. Permission-bit checks
+  (`0o600`/`0o700`) run only on Linux and Android, since Windows has no such bits. The unrelated-launcher
+  test uses `uvt.cmd` and the broken-ffmpeg test uses `.cmd` stand-ins on Windows.
+- **CI:** Windows test jobs now block like the Linux ones (they were allowed to fail while unconfirmed).
 
 ## [2.1.0] - 2026-12-01
 

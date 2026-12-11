@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_core.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Tests for the small core modules: console.py (wrapping),
 #                     settings.py, keystore.py (encryption, permissions, v1
 #                     migration, passphrase mode), media.py (input parsing,
@@ -15,7 +15,7 @@
 
 import json
 import os
-import stat
+import pathlib
 import subprocess
 import sys
 import time
@@ -97,8 +97,8 @@ class KeystoreTests(helpers.IsolatedCase):
         self.assertNotIn("sk-secret-value", raw)
         self.assertEqual(keystore.Keystore().get("openai"), "sk-secret-value")
         for path in (keystore.secrets_path(), keystore.key_file_path()):
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600, path)
-        self.assertEqual(stat.S_IMODE(os.stat(env.config_dir()).st_mode), 0o700)
+            self.assert_mode(path, 0o600)
+        self.assert_mode(env.config_dir(), 0o700)
         self.assertTrue(store.delete("openai"))
         self.assertFalse(keystore.Keystore().has("openai"))
         with self.assertRaises(keystore.KeystoreError):
@@ -162,7 +162,7 @@ class MediaTests(helpers.IsolatedCase):
         path = os.path.join(self.home, "my video.mp4")
         open(path, "w").close()
         self.assertEqual(media.extract_source(path), ("file", path))
-        self.assertEqual(media.extract_source("file://" + path), ("file", path))
+        self.assertEqual(media.extract_source(pathlib.Path(path).as_uri()), ("file", path))   # file:///... on POSIX, file:///C:/... on Windows
         for bad in ("", "   ", "not a url", "/no/such/file.mp4"):
             with self.assertRaises(media.SourceError):
                 media.extract_source(bad)

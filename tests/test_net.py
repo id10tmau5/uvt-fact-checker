@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_net.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Tests for net.py: HTTP status classification, the
 #                     quota-versus-rate-limit decision, Retry-After parsing,
 #                     timeouts and network errors.

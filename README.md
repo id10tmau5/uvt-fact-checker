@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : README.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : What UVT Fact Checker is, how to install or run it
                       without installing, every command and setting, privacy,
                       exit codes, troubleshooting and the project layout.
@@ -322,7 +322,7 @@ git) are left alone, since other programs may use them. Finally, delete your clo
 
 ```bash
 uvt                                   # interactive menu
-uvt "https://www.facebook.com/share/r/Ex4mpleR33l/"
+uvt "https://www.youtube.com/watch?v=jNQXAC9IVRw"   # any supported video link
 uvt /sdcard/Movies/video.mp4 -l       # local file, small speech model
 uvt --gui                             # web interface in your browser
 uvt --keys                            # add, replace or remove API keys

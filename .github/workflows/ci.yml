@@ -1,14 +1,15 @@
 # ==============================================================================
 #  Script Name      : ci.yml
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Continuous integration: unit tests on Linux and Windows
-#                     with the oldest and newest supported Python (the test
-#                     dependency, cryptography, is installed at the floor
-#                     pinned in requirements.txt; Whisper, torch and yt-dlp
-#                     are faked by tests/helpers.py, so they are not), file-header
-#                     and version check, shell and PowerShell syntax checks,
-#                     and a Docker image build (not pushed).
+#                     (both must pass) with the oldest and newest supported
+#                     Python (the test dependency, cryptography, is installed
+#                     at the floor pinned in requirements.txt; Whisper, torch
+#                     and yt-dlp are faked by tests/helpers.py, so they are
+#                     not; ffmpeg is installed because the media tests run it),
+#                     file-header and version check, shell and PowerShell
+#                     syntax checks, and a Docker image build (not pushed).
 #  Requirements     : GitHub Actions
 #  Associated Files : tests/, requirements.txt, scripts/build.py, install.sh, install.ps1,
 #                     scripts/*.ps1, Dockerfile
@@ -32,9 +33,6 @@ jobs:
   tests:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # Windows results are reported but do not block yet: the suite was written
-    # on Linux and Android, and Windows runs have not been confirmed in CI.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -45,6 +43,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
+      - name: Install ffmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg -y --no-progress
       - name: Install test dependencies
         shell: bash
         # Only cryptography is needed: the tests fake Whisper, torch and

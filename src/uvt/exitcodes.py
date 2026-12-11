@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : exitcodes.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : The process exit codes, defined once so the pipeline, the
 #                     maintenance commands and the documentation agree.
 #  Requirements     : Python 3.10+

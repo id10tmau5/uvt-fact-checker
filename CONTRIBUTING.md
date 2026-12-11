@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : CONTRIBUTING.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : How to report problems, set up a development copy, run
                       the tests and send a change.
    Requirements     : none (documentation)

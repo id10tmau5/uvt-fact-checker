@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : integrate.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Explicit, one-time system integration (run with
 #                     'uvt --install'): the 'uvt' launcher, a compatibility
 #                     stub at ~/universal_video_transcriber.py so an existing

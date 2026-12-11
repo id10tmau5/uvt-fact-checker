@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : standby.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : The web interface's standby listener and the pieces it
 #                     shares with webui.py (session file, Host check, response
 #                     headers, the offline service worker, detached start).

@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_research.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Tests for research.py, websearch.py and factcheck.py:
 #                     full-transcript coverage, claim de-duplication, verdict
 #                     validation, every evidence source, fallbacks, and the

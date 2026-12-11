@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : osv-scanner.yml
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Checks the declared dependencies against the OSV
 #                     vulnerability database. Results appear in the Security tab.
 #  Requirements     : GitHub Actions; code scanning (free for public repos)

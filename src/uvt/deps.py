@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : deps.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Dependency health: a cheap check that runs before a job
 #                     (no heavy imports), a deep check for --doctor (real
 #                     imports), and repair/update commands that show what they

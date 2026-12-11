@@ -2,7 +2,7 @@
 # ==============================================================================
 #  Script Name      : test_extras.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Tests for user-added providers, per-run endpoint and model
 #                     overrides, where-to-get-a-key links, the uninstaller,
 #                     log clearing, the terminal banner and colour rules, the

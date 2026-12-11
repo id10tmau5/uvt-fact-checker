@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : env.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Platform detection and every filesystem location UVT uses.
 #                     Nothing here creates or changes files at import time.
 #  Requirements     : Python 3.10+

@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : THIRD-PARTY-NOTICES.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : Third-party software UVT uses or bundles, with licences
                       and links, and how to credit UVT when reusing it.
    Requirements     : none (documentation)

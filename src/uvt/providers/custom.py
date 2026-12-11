@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : custom.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : User-added AI providers: any OpenAI-compatible endpoint
 #                     (OpenRouter, Groq, Mistral, Together, LM Studio, a remote
 #                     Ollama, vLLM...) saved under a short name in settings and

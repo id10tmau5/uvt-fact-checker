@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : websearch.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Provider-independent evidence retrieval: SearXNG, Brave,
 #                     Tavily and a keyless DuckDuckGo fallback, plus a page
 #                     reader that pulls the passages most relevant to a claim

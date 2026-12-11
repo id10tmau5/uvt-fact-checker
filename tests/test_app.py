@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_app.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : End-to-end tests: the full pipeline and its exit codes
 #                     (pipeline.py), the command line (cli.py), the web
 #                     interface and its security checks (webui.py), system
@@ -17,7 +17,6 @@ import json
 import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import threading
@@ -193,8 +192,10 @@ class CliTests(MockedCase):
         result = run_cli(["--help"], self.home)
         self.assertEqual(result.returncode, 0)
         for flag in ("-l, --low-power", "-o, --open", "-r, --reset", "-p, --purge", "-c, --clear-cache", "--repair", "-v, --version",
-                     "--doctor", "--gui", "-P, --provider", "Exit codes:"):
+                     "--doctor", "--gui", "Exit codes:"):
             self.assertIn(flag, result.stdout)
+        # Python 3.13+ prints "-P, --provider NAME"; older versions print "-P NAME, --provider NAME".
+        self.assertRegex(result.stdout, r"-P( NAME)?, --provider")
         self.assertFalse(os.path.exists(os.path.join(self.home, "universal_video_transcriber.py")))   # no side effects
         self.assertFalse(os.path.exists(os.path.join(self.home, ".bashrc")))
 
@@ -727,7 +728,7 @@ class WebSessionTests(helpers.IsolatedCase):
         session = webui.running_session()
         self.assertEqual(session["port"], port)
         self.assertTrue(session["background"])
-        self.assertEqual(stat.S_IMODE(os.stat(webui._session_path()).st_mode), 0o600)
+        self.assert_mode(webui._session_path(), 0o600)
         self.assertEqual(opened, [webui.link_for("127.0.0.1", port, session["token"])])
         # a second start (the widget tapped again, 'uvt --gui') reopens the same server and token
         self.assertEqual(webui.serve("127.0.0.1", port, None, open_browser=True), 0)
@@ -761,7 +762,7 @@ class WebSessionTests(helpers.IsolatedCase):
             time.sleep(0.2)
         self.assertTrue(session and session["standby"], "the standby listener did not answer")
         self.assertNotEqual(session["pid"], first["pid"])                                # a separate, small process
-        self.assertEqual(stat.S_IMODE(os.stat(webui._session_path()).st_mode), 0o600)
+        self.assert_mode(webui._session_path(), 0o600)
         # the standby serves the page (so a reload works even without the offline copy) and says "stopped" for the rest
         status, body = webui._local_call(session, "/api/state")
         self.assertEqual((status, body.get("standby")), (503, True))
@@ -876,7 +877,8 @@ class IntegrateTests(helpers.IsolatedCase):
             handle.write('#!/usr/bin/env python3\nVERSION = "1.15.7"\nprint("old")\n')
         self.assertEqual(integrate.install(), 0)
         self.assertEqual(helpers.read_text(old + ".v1.15.7.bak").count("old"), 1)
-        for command in ([os.path.join(self.bin, "uvt"), "--version"], [sys.executable, old, "--version"]):
+        launcher = os.path.join(self.bin, "uvt.cmd" if os.name == "nt" else "uvt")      # Windows gets a .cmd launcher
+        for command in ([launcher, "--version"], [sys.executable, old, "--version"]):
             result = subprocess.run(command, capture_output=True, text=True, env=dict(os.environ, UVT_HOME=self.home))
             self.assertEqual((result.returncode, result.stdout.strip()), (0, "UVT Fact Checker " + __version__), result.stderr)
         self.assertEqual(integrate.install(), 0)                                     # running it again is harmless
@@ -885,19 +887,21 @@ class IntegrateTests(helpers.IsolatedCase):
 
     def test_unrelated_uvt_command_is_backed_up_not_overwritten(self):
         os.makedirs(self.bin)
-        with open(os.path.join(self.bin, "uvt"), "w") as handle:
-            handle.write("#!/bin/sh\necho someone elses tool\n")
+        name = "uvt.cmd" if os.name == "nt" else "uvt"                              # the launcher each platform gets
+        with open(os.path.join(self.bin, name), "w") as handle:
+            handle.write("@echo someone elses tool\n" if os.name == "nt" else "#!/bin/sh\necho someone elses tool\n")
         integrate.write_launcher()
-        backups = glob.glob(os.path.join(self.bin, "uvt.*.bak"))
+        backups = glob.glob(os.path.join(self.bin, name + ".*.bak"))
         self.assertEqual(len(backups), 1)
         self.assertIn("someone elses tool", helpers.read_text(backups[0]))
         integrate.write_launcher()
-        self.assertEqual(len(glob.glob(os.path.join(self.bin, "uvt.*.bak"))), 1)
+        self.assertEqual(len(glob.glob(os.path.join(self.bin, name + ".*.bak"))), 1)
 
+    @unittest.skipUnless(helpers.BASH, helpers.NEEDS_BASH)
     def test_installer_without_a_terminal_does_not_assume_yes(self):
         fake_home = os.path.join(self.home, "inst")
         os.makedirs(fake_home)
-        result = subprocess.run(["bash", os.path.join(helpers.ROOT, "install.sh")], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        result = subprocess.run([helpers.BASH, os.path.join(helpers.ROOT, "install.sh")], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                 env=dict(os.environ, HOME=fake_home, UVT_HOME=fake_home, UVT_INSTALL_DIR=os.path.join(fake_home, "app"), PREFIX=""))
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("Re-run with --yes", result.stdout)
@@ -909,21 +913,22 @@ class IntegrateTests(helpers.IsolatedCase):
         fake_bin = os.path.join(self.home, "termux-bin")
         os.makedirs(fake_home, exist_ok=True)
         os.makedirs(fake_bin, exist_ok=True)
-        with open(os.path.join(fake_bin, "dpkg"), "w") as handle:
-            handle.write("#!/bin/bash\ncase \" %s \" in *\" $2 \"*) exit 0;; esac\nexit 1\n" % " ".join(installed))
-        os.chmod(os.path.join(fake_bin, "dpkg"), 0o755)
+        helpers.write_script(os.path.join(fake_bin, "dpkg"),
+                             "#!/bin/bash\ncase \" %s \" in *\" $2 \"*) exit 0;; esac\nexit 1\n" % " ".join(installed))
         environment = dict(os.environ, HOME=fake_home, UVT_HOME=fake_home, PREFIX="/data/data/com.termux/files/usr",
                            UVT_INSTALL_DIR=os.path.join(fake_home, "app"), PATH=fake_bin + os.pathsep + os.environ["PATH"])
-        result = subprocess.run(["bash", os.path.join(helpers.ROOT, "install.sh"), "--dry-run"], capture_output=True, text=True, env=environment)
+        result = subprocess.run([helpers.BASH, os.path.join(helpers.ROOT, "install.sh"), "--dry-run"], capture_output=True, text=True, env=environment)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
+    @unittest.skipUnless(helpers.BASH, helpers.NEEDS_BASH)
     def test_termux_installer_leaves_working_packages_alone(self):
         everything = "python-cryptography ffmpeg termux-api which python-numpy python-torch rust binutils cmake ninja".split()
         output = self.run_termux_installer(everything)
         self.assertIn("leaving them untouched", output)
         self.assertNotIn("DRY-RUN] pkg", output)                                     # ffmpeg is never upgraded on its own
 
+    @unittest.skipUnless(helpers.BASH, helpers.NEEDS_BASH)
     def test_termux_installer_upgrades_everything_before_adding_a_package(self):
         output = self.run_termux_installer(["python-cryptography", "termux-api", "which", "python-numpy", "python-torch",
                                             "rust", "binutils", "cmake", "ninja"])
@@ -934,10 +939,13 @@ class IntegrateTests(helpers.IsolatedCase):
     def test_broken_ffmpeg_is_reported_not_just_found(self):
         fake_bin = os.path.join(self.home, "broken-bin")
         os.makedirs(fake_bin)
+        message = 'CANNOT LINK EXECUTABLE "ffmpeg": library "libplacebo.so.387" not found'
         for name in ("ffmpeg", "ffprobe"):
-            with open(os.path.join(fake_bin, name), "w") as handle:
-                handle.write("#!/bin/bash\necho 'CANNOT LINK EXECUTABLE \"ffmpeg\": library \"libplacebo.so.387\" not found' >&2\nexit 1\n")
-            os.chmod(os.path.join(fake_bin, name), 0o755)
+            if os.name == "nt":                                                      # Windows runs only PATHEXT files, e.g. .cmd
+                with open(os.path.join(fake_bin, name + ".cmd"), "w") as handle:
+                    handle.write("@echo %s 1>&2\n@exit /b 1\n" % message)
+            else:
+                helpers.write_script(os.path.join(fake_bin, name), "#!/bin/bash\necho '%s' >&2\nexit 1\n" % message)
         saved = os.environ["PATH"]
         os.environ["PATH"] = fake_bin + os.pathsep + saved
         self.addCleanup(lambda: os.environ.__setitem__("PATH", saved))
@@ -946,6 +954,7 @@ class IntegrateTests(helpers.IsolatedCase):
         self.assertIn("libplacebo.so.387", results["ffmpeg"]["detail"])
         self.assertIn("ffmpeg", deps.missing(deps.check()))
 
+    @unittest.skipUnless(helpers.BASH, helpers.NEEDS_BASH)
     def test_termux_hooks(self):
         shortcuts = os.path.join(self.home, ".shortcuts")
         os.makedirs(shortcuts)
@@ -967,31 +976,27 @@ class IntegrateTests(helpers.IsolatedCase):
         self.assertIn("--gui --background", helpers.read_text(os.path.join(shortcuts, "tasks", "UVT_Web_UI.sh")))
         for name in ("UVT_Quick_Check.sh", os.path.join("tasks", "UVT_Web_UI.sh")):
             path = os.path.join(shortcuts, name)
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o700)
-            self.assertEqual(subprocess.run(["bash", "-n", path]).returncode, 0)
-        self.assertEqual(subprocess.run(["bash", "-n", foreign]).returncode, 0)
+            self.assert_mode(path, 0o700)
+            self.assertEqual(subprocess.run([helpers.BASH, "-n", path]).returncode, 0)
+        self.assertEqual(subprocess.run([helpers.BASH, "-n", foreign]).returncode, 0)
 
     def run_quick_check(self, tools):
         """Run the generated widget script with fake Termux tools on PATH."""
         fake_bin = os.path.join(self.home, "fake-termux")
         os.makedirs(fake_bin, exist_ok=True)
         for name, body in tools.items():
-            path = os.path.join(fake_bin, name)
-            with open(path, "w") as handle:
-                handle.write("#!/bin/bash\n" + body + "\n")
-            os.chmod(path, 0o755)
+            helpers.write_script(os.path.join(fake_bin, name), "#!/bin/bash\n" + body + "\n")
         launcher = os.path.join(fake_bin, "uvt")
-        with open(launcher, "w") as handle:
-            handle.write("#!/bin/bash\necho \"UVT-CALLED:$1:$2\"\nexit 2\n")
-        os.chmod(launcher, 0o755)
+        helpers.write_script(launcher, "#!/bin/bash\necho \"UVT-CALLED:$1:$2\"\nexit 2\n")
         integrate.write_termux_hooks(launcher)
         script = os.path.join(self.home, ".shortcuts", "UVT_Quick_Check.sh")
         python_dir = os.path.dirname(sys.executable)
         environment = dict(os.environ, PATH=os.pathsep.join([fake_bin, python_dir, "/usr/bin", "/bin"]))
-        if not os.path.exists(os.path.join(python_dir, "python")):
+        if not any(os.path.exists(os.path.join(python_dir, name)) for name in ("python", "python.exe")):
             os.symlink(sys.executable, os.path.join(fake_bin, "python"))
-        return subprocess.run(["bash", script], input="\n", capture_output=True, text=True, env=environment, timeout=60)
+        return subprocess.run([helpers.BASH, script], input="\n", capture_output=True, text=True, env=environment, timeout=60)
 
+    @unittest.skipUnless(helpers.BASH, helpers.NEEDS_BASH)
     def test_quick_check_uses_clipboard_link_when_confirmed(self):
         result = self.run_quick_check({
             "termux-clipboard-get": "echo 'https://youtu.be/clip'",
@@ -1000,6 +1005,7 @@ class IntegrateTests(helpers.IsolatedCase):
         self.assertIn("UVT-CALLED:--:https://youtu.be/clip", result.stdout)      # '--' stops shared text acting as options
         self.assertEqual(result.returncode, 2)                                        # UVT's exit code is passed through
 
+    @unittest.skipUnless(helpers.BASH, helpers.NEEDS_BASH)
     def test_quick_check_falls_back_to_typed_url_and_handles_cancel(self):
         result = self.run_quick_check({
             "termux-clipboard-get": "echo 'just some text'",
@@ -1036,12 +1042,17 @@ class ConventionTests(unittest.TestCase):
                 self.assertRegex(head, r"%s\s+:" % field, path)
 
     def test_no_placeholders_or_legacy_author_strings(self):
+        """Fail on placeholder markers, and on any Author line that is not the standard attribution."""
+        standard = "Rocky Cooper (id10tmau5)"
         for path in self.project_files():
             text = helpers.read_text(path)
             if os.path.basename(path) in ("test_app.py", "CHANGELOG.md"):
                 continue
             for banned in ("TODO", "FIXME", "<your"):
                 self.assertNotIn(banned, text, "%s contains %s" % (path, banned))
+            # Every "Author :" field must carry the standard attribution, so an older author string cannot slip back in.
+            for line in re.findall(r"^.*\bAuthor\s*:.*$", text, re.MULTILINE):
+                self.assertIn(standard, line, "%s has a non-standard author line: %s" % (path, line.strip()))
 
 
 if __name__ == "__main__":

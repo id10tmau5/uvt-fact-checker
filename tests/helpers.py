@@ -1,11 +1,13 @@
 # ==============================================================================
 #  Script Name      : helpers.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Shared test scaffolding: puts src/ on the import path,
 #                     gives each test an isolated home folder, removes retry
 #                     delays, and provides stand-ins for Whisper, PyTorch and
-#                     yt-dlp so the pipeline can run without them.
+#                     yt-dlp so the pipeline can run without them. Also finds
+#                     a real bash on Windows (Git for Windows, not the WSL
+#                     launcher) and checks permission bits only where they exist.
 #  Requirements     : Python 3.10+
 #  Associated Files : tests/test_*.py, tests/mock_services.py
 # ==============================================================================
@@ -13,6 +15,7 @@
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -51,6 +54,42 @@ def _offline_fetch_page_text(url, *args, **kwargs):
 
 websearch.fetch_page_text = _offline_fetch_page_text
 
+
+def find_bash():
+    """Return the path of a real bash, or None.
+
+    On Windows, C:\\Windows\\System32\\bash.exe is only the WSL launcher and fails
+    when no Linux distribution is installed, so Git for Windows' bash is used.
+    """
+    if os.name != "nt":
+        return shutil.which("bash")
+    candidates = []
+    git = shutil.which("git")
+    if git:
+        candidates.append(os.path.join(os.path.dirname(os.path.dirname(git)), "bin", "bash.exe"))
+    for base in (os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432")):
+        if base:
+            candidates.append(os.path.join(base, "Git", "bin", "bash.exe"))
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+    found = shutil.which("bash")
+    system_root = (os.environ.get("SystemRoot") or "C:\\Windows").lower()
+    return found if found and not found.lower().startswith(system_root) else None
+
+
+BASH = find_bash()
+NEEDS_BASH = "needs bash (Git for Windows' bash on Windows)"
+POSIX_MODES = os.name != "nt"     # Windows has no permission bits: os.chmod only sets read-only
+
+
+def write_script(path, body):
+    """Write a shell script with LF line endings (bash rejects CR) and mark it executable."""
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(body)
+    os.chmod(path, 0o755)
+
+
 TRANSCRIPT = ("Guess who the first CEO of Moderna was? Anthony Fauci. "
               "Robert Maxwell was the founder of Pergamon Press. Crazy world.")
 
@@ -80,6 +119,12 @@ class IsolatedCase(unittest.TestCase):
             else:
                 os.environ[key] = value
         shutil.rmtree(self.home, ignore_errors=True)
+
+    def assert_mode(self, path, expected):
+        """Check a file's permission bits on POSIX systems; on Windows only that it exists."""
+        self.assertTrue(os.path.exists(path), path)
+        if POSIX_MODES:
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), expected, path)
 
     def log_text(self):
         """Return everything printed through the console during the test."""

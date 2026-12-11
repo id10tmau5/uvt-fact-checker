@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_browser.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Drives the web interface in a real headless browser:
 #                     page load under the Content-Security-Policy, starting a
 #                     job, live progress, opening a report, saving settings

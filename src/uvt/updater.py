@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : updater.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : "Update UVT" for the web interface: remembers which git
 #                     checkout UVT was installed from, checks the remote for new
 #                     commits (git fetch), and installs them (git pull --ff-only,

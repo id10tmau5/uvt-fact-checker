@@ -2,7 +2,7 @@
 # ==============================================================================
 #  Script Name      : install.sh
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Installs UVT Fact Checker on Android/Termux or Linux.
 #                     Termux: installs the native packages UVT relies on.
 #                     Linux: creates a private virtual environment (the system

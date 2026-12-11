@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : notify.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Platform notifications, wake lock and "open the report".
 #                     On Android the notification is tappable (opens the
 #                     report) and has a Share button. Failures notify too, so a

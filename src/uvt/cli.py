@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : cli.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Command-line interface: argument parsing, the interactive
 #                     menu, provider selection, the key and settings managers,
 #                     and maintenance commands. main() only dispatches and owns

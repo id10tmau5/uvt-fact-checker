@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : release.yml
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Release builds. When a version tag (v*) is pushed, this
 #                     publishes a GitHub release with uvt.pyz, the installers
 #                     and the portable Windows ZIP, and pushes the Docker image

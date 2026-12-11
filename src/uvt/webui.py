@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : webui.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : The local web interface. A small HTTP server (standard
 #                     library only) that serves one page and a JSON API for
 #                     starting a job, following its progress, reading reports

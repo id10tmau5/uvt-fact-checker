@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : net.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Small HTTP layer on urllib: JSON requests with a timeout
 #                     on every call, and one place that turns HTTP/network
 #                     failures into a provider-neutral ApiError category
