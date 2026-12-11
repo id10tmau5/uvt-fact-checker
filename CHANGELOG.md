@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : CHANGELOG.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : Release history in Keep a Changelog format, newest first.
    Requirements     : none (documentation)
    Associated Files : README.md, src/uvt/__init__.py (version constant)
@@ -12,6 +12,16 @@
 
 All notable changes to UVT Fact Checker are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow semantic versioning.
+
+## [2.1.1] - 2026-12-11
+
+### Changed
+- **Generic examples for public use:** the README's everyday-use example now points at a public sample video
+  instead of a personal Facebook share link, and the tests use a made-up share link and a neutral name in their
+  report notes.
+- **Author check:** the header test no longer lists a name to ban. It now checks that every `Author :` line carries
+  the standard attribution, which catches any older author string without spelling one out.
+- **`scripts/uvt_env_probe.sh`:** the shebang is now `#!/usr/bin/env bash` instead of a Termux-only path.
 
 ## [2.1.0] - 2026-12-01
 

@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : __main__.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Entry point for 'python -m uvt', for running this file
 #                     directly, and for the single-file build (uvt.pyz).
 #                     Applies the Termux patches before anything else loads

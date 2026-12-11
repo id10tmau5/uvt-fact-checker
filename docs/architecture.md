@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : architecture.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : How UVT Fact Checker is put together: modules, the job
                       pipeline, the provider contract, the research engine and
                       the rules that must not regress.

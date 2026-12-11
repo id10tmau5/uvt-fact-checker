@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_core.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Tests for the small core modules: console.py (wrapping),
 #                     settings.py, keystore.py (encryption, permissions, v1
 #                     migration, passphrase mode), media.py (input parsing,
@@ -156,8 +156,8 @@ class KeystoreTests(helpers.IsolatedCase):
 class MediaTests(helpers.IsolatedCase):
     def test_extract_source(self):
         self.assertEqual(media.extract_source("  https://youtu.be/abc \n"), ("url", "https://youtu.be/abc"))
-        self.assertEqual(media.extract_source("Check this out! https://www.facebook.com/share/r/198qXNKnn4/ wow"),
-                         ("url", "https://www.facebook.com/share/r/198qXNKnn4/"))
+        self.assertEqual(media.extract_source("Check this out! https://www.facebook.com/share/r/Ex4mpleR33l/ wow"),
+                         ("url", "https://www.facebook.com/share/r/Ex4mpleR33l/"))
         self.assertEqual(media.extract_source('"https://example.org/v?id=1&t=2".'), ("url", "https://example.org/v?id=1&t=2"))
         path = os.path.join(self.home, "my video.mp4")
         open(path, "w").close()
@@ -168,14 +168,14 @@ class MediaTests(helpers.IsolatedCase):
                 media.extract_source(bad)
 
     def test_provenance_keeps_input_and_hides_cdn_links(self):
-        info = {"webpage_url": "https://www.facebook.com/reel/123", "original_url": "https://www.facebook.com/share/r/198qXNKnn4/",
+        info = {"webpage_url": "https://www.facebook.com/reel/123", "original_url": "https://www.facebook.com/share/r/Ex4mpleR33l/",
                 "url": "https://video.fbcdn.net/v/secret.mp4?token=1", "title": "T"}
-        prov = media.build_provenance("https://www.facebook.com/share/r/198qXNKnn4/", info)
-        self.assertEqual(prov["input"], "https://www.facebook.com/share/r/198qXNKnn4/")
+        prov = media.build_provenance("https://www.facebook.com/share/r/Ex4mpleR33l/", info)
+        self.assertEqual(prov["input"], "https://www.facebook.com/share/r/Ex4mpleR33l/")
         self.assertEqual(prov["canonical"], "https://www.facebook.com/reel/123")
         self.assertEqual(prov["alternates"], [])                                # the same URL is never listed twice
         prov = media.build_provenance("https://fb.watch/x", info)
-        self.assertEqual(prov["alternates"], ["https://www.facebook.com/share/r/198qXNKnn4/"])
+        self.assertEqual(prov["alternates"], ["https://www.facebook.com/share/r/Ex4mpleR33l/"])
         prov = media.build_provenance("https://a.example/v", {"webpage_url": "https://video.fbcdn.net/v/x.mp4"})
         self.assertEqual((prov["canonical"], prov["alternates"]), ("", []))
         self.assertFalse(media.is_human_url("https://rr1.googlevideo.com/videoplayback?x=1"))

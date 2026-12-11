@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_browser.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Drives the web interface in a real headless browser:
 #                     page load under the Content-Security-Policy, starting a
 #                     job, live progress, opening a report, saving settings
@@ -123,7 +123,7 @@ class BrowserTests(helpers.IsolatedCase):
         self.assertNotIn("Shareable Debunk", self.page.inner_text("#reportbody"))
         self.shot("3-viewer-claim")
         # notes and tags
-        self.page.fill("#vnotes", "Checked for Sam")
+        self.page.fill("#vnotes", "Checked for Alex")
         self.page.fill("#vtaginput", "#family work")
         self.page.click("#vsave")
         self.page.locator("#vsavemsg", has_text="Saved.").wait_for()
@@ -132,7 +132,7 @@ class BrowserTests(helpers.IsolatedCase):
         self.page.click("#back")
         self.page.locator("#rlist .ritem").first.wait_for()
         self.assertIn("#family", self.page.inner_text("#rlist"))
-        self.assertIn("Checked for Sam", self.page.inner_text("#rlist"))
+        self.assertIn("Checked for Alex", self.page.inner_text("#rlist"))
         self.shot("4-library")
         self.page.fill("#q", "#work")
         self.page.wait_for_timeout(600)

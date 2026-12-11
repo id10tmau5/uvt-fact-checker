@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : progress.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Structured progress events for a running job (phases,
 #                     counts, models, evidence sources, live timers and claim
 #                     verdicts), a reducer that turns them into a dashboard

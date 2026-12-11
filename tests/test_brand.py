@@ -2,7 +2,7 @@
 # ==============================================================================
 #  Script Name      : test_brand.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Guards the colour palette and brand assets: every text
 #                     colour meets WCAG 2.2 AA contrast (4.5:1) on every
 #                     background, focus and borders meet 3:1, the web page uses

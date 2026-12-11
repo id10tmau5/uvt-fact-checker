@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : __init__.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Provider registry: the menu order, lookup by number, id
 #                     or name, user-added providers, and a factory that builds
 #                     a ready adapter.

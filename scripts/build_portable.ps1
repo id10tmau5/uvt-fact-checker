@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 #  Script Name      : build_portable.ps1
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Builds the portable Windows edition: one ZIP that runs
 #                     after unzipping, with no installation. It contains the
 #                     official embeddable Python, UVT's packages (CPU-only

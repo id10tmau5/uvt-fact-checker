@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : openai_style.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Adapters for every provider that speaks an OpenAI-style
 #                     API. OpenAI and xAI use the Responses API (which carries
 #                     the built-in web_search tool); DeepSeek, Perplexity and

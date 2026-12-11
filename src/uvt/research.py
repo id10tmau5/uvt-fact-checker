@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : research.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : The research engine. Reads the WHOLE transcript in
 #                     chunks, extracts and de-duplicates claims, ranks them,
 #                     researches each important claim on its own (Google Fact

@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : health.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Remembers, between runs, which models, web-search allowances
 #                     and search backends failed recently, so the next run does
 #                     not spend minutes re-discovering the same failures.

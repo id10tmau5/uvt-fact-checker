@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : SECURITY.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : Supported versions, how to report a vulnerability, and the
                       security design in brief.
    Requirements     : none (documentation)

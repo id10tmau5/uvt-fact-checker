@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_providers.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Tests for every provider adapter against synthetic
 #                     fixtures: model ranking, normal and empty responses,
 #                     400/401/403/404/429/5xx/timeout handling, safety blocks,

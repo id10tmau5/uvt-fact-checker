@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 #  Script Name      : install.ps1
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Installs UVT Fact Checker on Windows. Creates a private
 #                     Python virtual environment, installs the Python packages
 #                     UVT needs, copies the single-file app and runs

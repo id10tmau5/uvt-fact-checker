@@ -2,7 +2,7 @@
   ==============================================================================
    Script Name      : PRIVACY.md
    Author           : Rocky Cooper (id10tmau5)
-   Version          : 2.1.0
+   Version          : 2.1.1
    Description      : What UVT stores, where it sends data, what it never
                       collects, and how to remove everything.
    Requirements     : none (documentation)

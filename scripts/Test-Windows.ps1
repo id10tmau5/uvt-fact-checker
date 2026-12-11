@@ -1,7 +1,7 @@
 ﻿# ==============================================================================
 #  Script Name      : Test-Windows.ps1
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Unattended Windows acceptance test for UVT. Asks every
 #                     question up front (missing tools, repository folder and
 #                     clone URL, install folder, API key, test video),

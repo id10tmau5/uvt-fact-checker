@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : test_app.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : End-to-end tests: the full pipeline and its exit codes
 #                     (pipeline.py), the command line (cli.py), the web
 #                     interface and its security checks (webui.py), system
@@ -59,7 +59,7 @@ class MockedCase(helpers.IsolatedCase):
 
 
 class PipelineTests(MockedCase):
-    def job(self, source="https://www.facebook.com/share/r/198qXNKnn4/", provider="gemini", keys=None, **overrides):
+    def job(self, source="https://www.facebook.com/share/r/Ex4mpleR33l/", provider="gemini", keys=None, **overrides):
         settings = helpers.make_settings(self.state, **overrides)
         keystore = helpers.DictKeystore(**(keys if keys is not None else {provider: "k"}))
         options = pipeline.JobOptions(source=source, provider_id=provider, whisper_model=settings["whisper_model"])
@@ -71,7 +71,7 @@ class PipelineTests(MockedCase):
         name = os.path.basename(result.report_path)
         self.assertRegex(name, r"^UVT_\d{4}-\d\d-\d\d_\d{6}_Crazy-conspiracy-Moderna-Fauci\.md$")
         text = helpers.read_text(result.report_path)
-        for expected in ("- **Input URL:** https://www.facebook.com/share/r/198qXNKnn4/", "- **Resolved/Canonical URL:** https://www.facebook.com/reel/1234567890",
+        for expected in ("- **Input URL:** https://www.facebook.com/share/r/Ex4mpleR33l/", "- **Resolved/Canonical URL:** https://www.facebook.com/reel/1234567890",
                          "- **Provider:** Google / Gemini", "- **Model:** gemini-3.10-flash", "- **Research Mode:** Provider web search",
                          "- **Transcript Model:** Whisper base (language: en)", "## 1. Shareable Debunk", "**OVERALL VERDICT: Mostly False**",
                          "## 3. Claim-by-Claim Findings", "- **Verdict:** FALSE", "## 6. Manipulation & Rhetoric Flags", "Guilt by association",
@@ -579,7 +579,7 @@ class WebUiTests(MockedCase):
 
     def test_library_notes_tags_pin_lock_and_search(self):
         names = self._reports()
-        meta = self.call("/api/report/meta", "POST", {"name": names[0], "notes": "Ran it for Sam", "tags": "#Work, client-A #work"})[1]["meta"]
+        meta = self.call("/api/report/meta", "POST", {"name": names[0], "notes": "Ran it for Alex", "tags": "#Work, client-A #work"})[1]["meta"]
         self.assertEqual(meta["tags"], ["work", "client-a"])
         self.call("/api/report/meta", "POST", {"name": names[0], "pinned": True})
         listing = self.call("/api/reports")[1]
@@ -588,7 +588,7 @@ class WebUiTests(MockedCase):
         self.assertEqual(listing["reports"][0]["claims"], 2)
         self.assertEqual(listing["tags"][0], {"tag": "client-a", "count": 1})
         self.assertEqual([r["name"] for r in self.call("/api/reports?q=%23work")[1]["reports"]], [names[0]])
-        self.assertEqual([r["name"] for r in self.call("/api/reports?q=sam")[1]["reports"]], [names[0]])
+        self.assertEqual([r["name"] for r in self.call("/api/reports?q=alex")[1]["reports"]], [names[0]])
         self.assertEqual([r["name"] for r in self.call("/api/reports?q=pigs+charlie")[1]["reports"]], [names[2]])   # claim text
         self.assertEqual(self.call("/api/reports?q=%22share+me+1.%22")[1]["reports"], [])
         self.assertEqual([r["name"] for r in self.call("/api/reports?q=%22share+me+1.%22&full=1")[1]["reports"]], [names[1]])
@@ -598,7 +598,7 @@ class WebUiTests(MockedCase):
         self.assertEqual(kinds["claim-2"]["verdict"], "TRUE")
         self.assertIn("Share me 0.", kinds["s1"]["text"])
         self.assertNotIn("**", kinds["s1"]["text"])
-        self.assertEqual(report["meta"]["notes"], "Ran it for Sam")
+        self.assertEqual(report["meta"]["notes"], "Ran it for Alex")
 
     def test_locked_reports_survive_delete_all_and_trash_restores(self):
         names = self._reports()
@@ -1036,12 +1036,17 @@ class ConventionTests(unittest.TestCase):
                 self.assertRegex(head, r"%s\s+:" % field, path)
 
     def test_no_placeholders_or_legacy_author_strings(self):
+        """Fail on placeholder markers, and on any Author line that is not the standard attribution."""
+        standard = "Rocky Cooper (id10tmau5)"
         for path in self.project_files():
             text = helpers.read_text(path)
             if os.path.basename(path) in ("test_app.py", "CHANGELOG.md"):
                 continue
-            for banned in ("TODO", "FIXME", "<your", "Ralph"):
+            for banned in ("TODO", "FIXME", "<your"):
                 self.assertNotIn(banned, text, "%s contains %s" % (path, banned))
+            # Every "Author :" field must carry the standard attribution, so an older author string cannot slip back in.
+            for line in re.findall(r"^.*\bAuthor\s*:.*$", text, re.MULTILINE):
+                self.assertIn(standard, line, "%s has a non-standard author line: %s" % (path, line.strip()))
 
 
 if __name__ == "__main__":

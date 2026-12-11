@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : transcribe.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Local speech-to-text with OpenAI Whisper. Keeps the
 #                     Termux single-thread safeguard, but only on Termux; other
 #                     platforms use all cores (and a GPU when PyTorch sees one).

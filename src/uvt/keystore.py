@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : keystore.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Encrypted storage for API keys. Default mode keeps a
 #                     random key file beside the data (protects against casual
 #                     reads and accidental commits, not against someone with

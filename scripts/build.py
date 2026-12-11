@@ -2,7 +2,7 @@
 # ==============================================================================
 #  Script Name      : build.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Developer tool. 'build' packs src/uvt into the single
 #                     file dist/uvt.pyz; 'check' verifies that every file
 #                     header carries the version in src/uvt/__init__.py;

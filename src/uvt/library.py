@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : library.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : The report library behind the web interface: per-report
 #                     notes, #tags, lock and pin flags; header parsing and
 #                     search; splitting a report into copyable sections; bulk

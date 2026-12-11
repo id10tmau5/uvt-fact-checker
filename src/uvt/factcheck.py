@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : factcheck.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Google Fact Check Tools client. Queried once per
 #                     normalised claim (v1 sent the first 200 characters of the
 #                     transcript, which almost never matched anything). The key

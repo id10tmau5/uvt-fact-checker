@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : media.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Turns the user's input (a URL, share text containing a
 #                     URL, or a local file) into an audio file for Whisper.
 #                     Records URL provenance: the exact input, the canonical

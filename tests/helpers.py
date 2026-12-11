@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : helpers.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Shared test scaffolding: puts src/ on the import path,
 #                     gives each test an isolated home folder, removes retry
 #                     delays, and provides stand-ins for Whisper, PyTorch and

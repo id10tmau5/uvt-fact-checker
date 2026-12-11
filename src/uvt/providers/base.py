@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : base.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : The provider adapter contract plus the resilience logic
 #                     every provider shares: model discovery, intentional
 #                     ranking (never alphabetical), retries with backoff that

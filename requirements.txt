@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : requirements.txt
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : Python packages UVT needs outside Android, with minimum
 #                     versions. Used by the Docker image, the Codespaces dev
 #                     container, the Colab notebook, the portable Windows build

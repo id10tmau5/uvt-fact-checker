@@ -1,7 +1,7 @@
 # ==============================================================================
 #  Script Name      : console.py
 #  Author           : Rocky Cooper (id10tmau5)
-#  Version          : 2.1.0
+#  Version          : 2.1.1
 #  Description      : All user-facing terminal output: tagged status lines that
 #                     wrap with a hanging indent, section spacing, an elapsed
 #                     time ticker for slow phases, and a debug log file. Output
