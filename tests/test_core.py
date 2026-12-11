@@ -15,6 +15,7 @@
 
 import json
 import os
+import pathlib
 import stat
 import subprocess
 import sys
@@ -162,7 +163,7 @@ class MediaTests(helpers.IsolatedCase):
         path = os.path.join(self.home, "my video.mp4")
         open(path, "w").close()
         self.assertEqual(media.extract_source(path), ("file", path))
-        self.assertEqual(media.extract_source("file://" + path), ("file", path))
+        self.assertEqual(media.extract_source(pathlib.Path(path).as_uri()), ("file", path))   # file:///... on POSIX, file:///C:/... on Windows
         for bad in ("", "   ", "not a url", "/no/such/file.mp4"):
             with self.assertRaises(media.SourceError):
                 media.extract_source(bad)

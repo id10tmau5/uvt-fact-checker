@@ -193,8 +193,10 @@ class CliTests(MockedCase):
         result = run_cli(["--help"], self.home)
         self.assertEqual(result.returncode, 0)
         for flag in ("-l, --low-power", "-o, --open", "-r, --reset", "-p, --purge", "-c, --clear-cache", "--repair", "-v, --version",
-                     "--doctor", "--gui", "-P, --provider", "Exit codes:"):
+                     "--doctor", "--gui", "Exit codes:"):
             self.assertIn(flag, result.stdout)
+        # Python 3.13+ prints "-P, --provider NAME"; older versions print "-P NAME, --provider NAME".
+        self.assertRegex(result.stdout, r"-P( NAME)?, --provider")
         self.assertFalse(os.path.exists(os.path.join(self.home, "universal_video_transcriber.py")))   # no side effects
         self.assertFalse(os.path.exists(os.path.join(self.home, ".bashrc")))
 
@@ -876,7 +878,8 @@ class IntegrateTests(helpers.IsolatedCase):
             handle.write('#!/usr/bin/env python3\nVERSION = "1.15.7"\nprint("old")\n')
         self.assertEqual(integrate.install(), 0)
         self.assertEqual(helpers.read_text(old + ".v1.15.7.bak").count("old"), 1)
-        for command in ([os.path.join(self.bin, "uvt"), "--version"], [sys.executable, old, "--version"]):
+        launcher = os.path.join(self.bin, "uvt.cmd" if os.name == "nt" else "uvt")      # Windows gets a .cmd launcher
+        for command in ([launcher, "--version"], [sys.executable, old, "--version"]):
             result = subprocess.run(command, capture_output=True, text=True, env=dict(os.environ, UVT_HOME=self.home))
             self.assertEqual((result.returncode, result.stdout.strip()), (0, "UVT Fact Checker " + __version__), result.stderr)
         self.assertEqual(integrate.install(), 0)                                     # running it again is harmless

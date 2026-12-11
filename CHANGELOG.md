@@ -22,6 +22,18 @@ All notable changes to UVT Fact Checker are recorded here. The format follows
 - **Author check:** the header test no longer lists a name to ban. It now checks that every `Author :` line carries
   the standard attribution, which catches any older author string without spelling one out.
 - **`scripts/uvt_env_probe.sh`:** the shebang is now `#!/usr/bin/env bash` instead of a Termux-only path.
+- **Security floors:** `requirements.txt` sets minimum versions for `certifi`, `idna` and `tqdm`, which
+  openai-whisper and yt-dlp pull in, so the OSV-Scanner check no longer resolves them to versions with known
+  advisories.
+
+### Fixed
+- **CI:** the test jobs now install ffmpeg (apt on Linux, Chocolatey on Windows). Four media and dependency
+  tests had failed on every run because the runners no longer ship it.
+- **Tests on Python 3.10-3.12:** the help-text test accepts both argparse layouts (`-P, --provider NAME` on
+  3.13+, `-P NAME, --provider NAME` before).
+- **Tests on Windows:** the `file://` source test builds its link with `Path.as_uri()` (a Windows path glued
+  after `file://` is not a valid link), and the launcher test runs `uvt.cmd`, which is what the installer
+  creates on Windows.
 
 ## [2.1.0] - 2026-12-01
 
